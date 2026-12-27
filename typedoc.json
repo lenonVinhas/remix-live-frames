@@ -1,0 +1,30 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "entryPoints": ["src/shared/index.ts", "src/server/index.ts", "src/client/index.ts"],
+  "entryPointStrategy": "resolve",
+  "tsconfig": "tsconfig.build.json",
+  "plugin": ["typedoc-plugin-markdown"],
+  "out": "docs/api",
+  "readme": "none",
+  "hideBreadcrumbs": true,
+  "hidePageHeader": true,
+  "disableSources": true,
+  "excludeInternal": true,
+  "excludePrivate": true,
+  "validation": {
+    "notExported": true,
+    "invalidLink": true,
+    "notDocumented": true
+  },
+  "requiredToBeDocumented": [
+    "Function",
+    "Variable",
+    "Interface",
+    "TypeAlias",
+    "Property",
+    "Method",
+    "Accessor"
+  ],
+  "treatValidationWarningsAsErrors": true,
+  "treatWarningsAsErrors": true
+}

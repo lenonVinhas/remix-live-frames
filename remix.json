@@ -1,0 +1,13 @@
+{
+  "$schema": "../../node_modules/remix/schema/remix.json",
+  "test": {
+    "files": ["test/**/*.test{,.e2e,.browser}.{ts,tsx}", "examples/**/*.test{,.e2e}.{ts,tsx}"],
+    "e2eFiles": ["test/**/*.test.e2e.{ts,tsx}", "examples/**/*.test.e2e.{ts,tsx}"],
+    "exclude": ["node_modules/**", "dist/**"],
+    "type": ["server", "e2e"],
+    "playwright": {
+      "configFile": "./playwright.config.ts",
+      "projects": ["chromium"]
+    }
+  }
+}

@@ -1,0 +1,19 @@
+name: Feature request
+description: Suggest an improvement or API enhancement
+title: "[feat]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem statement
+      description: What workflow or use case is blocked or cumbersome today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed API or behavior
+      description: Keep Web Standards and zero heavy runtime dependencies in mind.
+    validations:
+      required: true
