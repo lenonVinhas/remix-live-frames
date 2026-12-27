@@ -34,7 +34,8 @@ function resolveFixtureAssetConfig() {
       basePath: '/assets',
       rootDir,
       mounts: {
-        app: pkgPrefix || '.',
+        src: joinPkg('src'),
+        test: joinPkg('test'),
         npm: 'node_modules',
       },
       allowFiles: [

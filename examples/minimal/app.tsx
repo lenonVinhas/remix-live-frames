@@ -37,7 +37,8 @@ function resolveAssetConfig() {
       basePath: '/assets',
       rootDir,
       mounts: {
-        app: pkgPrefix || '.',
+        src: joinPkg('src'),
+        examples: joinPkg('examples'),
         npm: 'node_modules',
       },
       allowFiles: [
