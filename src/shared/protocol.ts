@@ -6,12 +6,23 @@ import type {
   LiveFrameResyncReason,
 } from './types.ts'
 
+/** Version of the wire protocol. It changes when an older client could not apply a newer stream. */
+export const LIVE_FRAME_PROTOCOL_VERSION = 1
+
 /** SSE event names used on the wire. */
 export const LIVE_FRAME_EVENTS = {
   /** Event carrying a {@link LiveFramePatchPayload}. */
   patch: 'live-frame:patch',
   /** Event asking clients to refresh because replay is impossible. */
   resync: 'live-frame:resync',
+  /** Event with no action other than moving the resume point forward. */
+  cursor: 'live-frame:cursor',
+  /** First event of a stream: protocol version and heartbeat interval. */
+  hello: 'live-frame:hello',
+  /** Event carrying a {@link LiveFrameRejectedPayload}: topics the server is not serving on this stream. */
+  rejected: 'live-frame:rejected',
+  /** Sign of life sent while nothing else is. */
+  heartbeat: 'live-frame:heartbeat',
 } as const
 
 /** Request header the browser sends on automatic `EventSource` reconnection. */
@@ -20,6 +31,8 @@ export const LIVE_FRAME_HEADER_LAST_EVENT_ID = 'Last-Event-ID'
 export const LIVE_FRAME_QUERY_TOPIC = 'topic'
 /** Query parameter used to resume after a client-driven reconnect. The `Last-Event-ID` header takes precedence. */
 export const LIVE_FRAME_QUERY_LAST_EVENT_ID = 'lastEventId'
+/** Query parameter naming a topic just subscribed to, whose history must not be replayed. Repeatable. */
+export const LIVE_FRAME_QUERY_SKIP_REPLAY = 'skipReplay'
 
 const MAX_IDENTIFIER_LENGTH = 128
 const CONTROL_CHAR_PATTERN = /[\r\n\0]/
@@ -63,7 +76,7 @@ export function isLiveFrameMode(value: unknown): value is LiveFrameMode {
 }
 
 function isLiveFrameResyncReason(value: unknown): value is LiveFrameResyncReason {
-  return value === 'history_expired' || value === 'epoch_mismatch'
+  return value === 'history_expired' || value === 'epoch_mismatch' || value === 'transport_gap'
 }
 
 function validateIdentifier(value: string, label: 'topic' | 'target'): string {
@@ -110,6 +123,7 @@ export function serializePatchPayload(payload: LiveFramePatchPayload): string {
     mode: payload.mode,
     html: payload.html,
     timestamp: payload.timestamp,
+    rendered: payload.rendered,
   })
 }
 
@@ -156,6 +170,7 @@ export function parsePatchPayload(raw: string, id: string): LiveFramePatch | nul
       : Date.now()
 
   return {
+    ...(record.rendered === true && record.mode === 'replace' ? { rendered: true } : {}),
     id,
     topic,
     target,

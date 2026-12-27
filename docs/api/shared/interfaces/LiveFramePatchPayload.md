@@ -12,7 +12,7 @@ Wire payload of a `live-frame:patch` event (the JSON in the SSE `data:` field).
 
 > `readonly` **html**: `string`
 
-HTML fragment. Always treated as untrusted by the client sanitizer unless `trustScripts` is set.
+HTML fragment. Treated as untrusted by the client sanitizer unless `trustScripts` is set or `rendered` applies.
 
 ***
 
@@ -21,6 +21,14 @@ HTML fragment. Always treated as untrusted by the client sanitizer unless `trust
 > `readonly` **mode**: [`LiveFrameMode`](../type-aliases/LiveFrameMode.md)
 
 How the HTML is applied.
+
+***
+
+### rendered?
+
+> `readonly` `optional` **rendered?**: `boolean`
+
+Set by `publishRendered`: output of the server's own renderer, applied to a `<Frame>` as it is, components included.
 
 ***
 

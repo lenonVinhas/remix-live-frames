@@ -34,7 +34,7 @@ Called after a patch is applied.
 
 > `readonly` `optional` **onResync?**: (`payload`) => `void` \| `Promise`\<`void`\>
 
-Called when the server requests a resync.
+Called when the server requests a resync. Giving it replaces the automatic reload of the enclosing `<Frame>`.
 
 #### Parameters
 
@@ -53,14 +53,6 @@ Called when the server requests a resync.
 > `readonly` **target**: `string`
 
 Target name patches must address.
-
-***
-
-### targetFrame?
-
-> `readonly` `optional` **targetFrame?**: `"self"` \| `"none"`
-
-`'self'` applies patches through the enclosing `<Frame>` handle (`replace` only, and `resync` reloads that frame). Default `'none'`: patches apply to the host element.
 
 ***
 

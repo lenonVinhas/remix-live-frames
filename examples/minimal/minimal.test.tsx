@@ -43,7 +43,9 @@ describe('examples/minimal (end-to-end SSR Frame + SSE live patch)', () => {
 
     // Consume initial retry directive
     let retryText = decoder.decode((await reader.read()).value)
-    assert.equal(retryText, 'retry: 3000\n\n')
+    // Each stream draws its own delay.
+    assert.match(retryText, /^retry: \d{4}\n\n$/)
+    await reader.read() // protocol greeting
 
     // 3. Submit a new message containing potential XSS characters
     let body = new FormData()

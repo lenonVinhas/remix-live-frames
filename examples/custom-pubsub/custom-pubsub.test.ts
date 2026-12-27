@@ -6,6 +6,13 @@ import { createLiveFrameBroker } from '../../src/server/index.ts'
 import { parsePatchPayload } from '../../src/shared/index.ts'
 import { createSimulatedBusPubSub, createSimulatedExternalBus } from './pubsub.ts'
 
+/** An expired replay without its resume point, which depends on how many events came before. */
+function verdict<result extends object | undefined>(replay: result) {
+  if (!replay || !('lastEventId' in replay)) return replay
+  let { lastEventId: _, ...rest } = replay
+  return rest
+}
+
 describe('examples/custom-pubsub (LiveFramePubSub contract across broker instances)', () => {
   it('delivers patches published on broker A to SSE stream on broker B and replays/cleans up', async (t) => {
     let sharedBus = createSimulatedExternalBus({ epoch: 'ext', maxHistoryPerTopic: 2 })
@@ -23,6 +30,8 @@ describe('examples/custom-pubsub (LiveFramePubSub contract across broker instanc
     let stream = brokerB.createStream({ topics: ['orders'], signal: ac.signal })
     let reader = stream.getReader()
     let decoder = new TextDecoder()
+    await reader.read() // retry directive
+    await reader.read() // protocol greeting
 
     let p1 = await brokerA.publishHtml('orders', 'feed', html`<li>Order #1</li>`, {
       mode: 'append',
@@ -57,9 +66,42 @@ describe('examples/custom-pubsub (LiveFramePubSub contract across broker instanc
 
     // Publish #4 so #2 is evicted -> replaying from ext-1 returns expired
     await brokerA.publishHtml('orders', 'feed', html`<li>Order #4</li>`, { mode: 'append' })
-    assert.deepEqual(await pubSubB.replaySince?.('orders', p1.id), {
+    assert.deepEqual(verdict(await pubSubB.replaySince?.('orders', p1.id)), {
       status: 'expired',
       reason: 'history_expired',
+    })
+  })
+
+  it('replays a quiet topic when the client resumes from another topic\'s event ID', async (t) => {
+    let pubSub = createSimulatedBusPubSub(createSimulatedExternalBus({ epoch: 'ext' }))
+    t.after(() => pubSub.close?.())
+    let patch = { target: 'feed', mode: 'append', html: '<li></li>', timestamp: 0 } as const
+
+    await pubSub.publish('chat', { ...patch, topic: 'chat' })
+    await pubSub.publish('chat', { ...patch, topic: 'chat' })
+    // One connection follows both topics, so the client keeps a single lastEventId.
+    let lastSeen = await pubSub.publish('chat', { ...patch, topic: 'chat' })
+    let missed = await pubSub.publish('alerts', { ...patch, topic: 'alerts' })
+
+    assert.deepEqual(await pubSub.replaySince?.('alerts', lastSeen.id), {
+      status: 'ok',
+      patches: [missed],
+    })
+  })
+
+  it('does not treat sequence gaps left by other topics as expired history', async (t) => {
+    let bus = createSimulatedExternalBus({ epoch: 'ext', maxHistoryPerTopic: 2 })
+    let pubSub = createSimulatedBusPubSub(bus)
+    t.after(() => pubSub.close?.())
+    let patch = { target: 'feed', mode: 'append', html: '<li></li>', timestamp: 0 } as const
+
+    let lastSeen = await pubSub.publish('chat', { ...patch, topic: 'chat' })
+    await pubSub.publish('chat', { ...patch, topic: 'chat' })
+    let missed = await pubSub.publish('alerts', { ...patch, topic: 'alerts' })
+
+    assert.deepEqual(await pubSub.replaySince?.('alerts', lastSeen.id), {
+      status: 'ok',
+      patches: [missed],
     })
   })
 })

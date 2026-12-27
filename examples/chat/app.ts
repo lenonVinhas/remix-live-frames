@@ -25,7 +25,7 @@ function parseAllowedRooms(headerValue: string | null): Set<string> {
 }
 
 export function createChatApp() {
-  let broker = createLiveFrameBroker({ defaultHeartbeatMs: 15_000, defaultRetryMs: 3_000 })
+  let broker = createLiveFrameBroker({ defaultRetryMs: 3_000 })
   let router = createRouter({
     middleware: [liveFramesMiddleware(broker)],
   })

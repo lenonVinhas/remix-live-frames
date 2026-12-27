@@ -4,6 +4,13 @@ import { describe, it } from 'remix/test'
 import { createMemoryPubSub } from '../../src/server/index.ts'
 import type { LiveFramePatch } from '../../src/shared/index.ts'
 
+/** An expired replay without its resume point, which depends on how many events came before. */
+function verdict<result extends object | undefined>(replay: result) {
+  if (!replay || !('lastEventId' in replay)) return replay
+  let { lastEventId: _, ...rest } = replay
+  return rest
+}
+
 describe('server/pubsub (memory)', () => {
   it('broadcasts only to subscribers of the target topic and assigns monotonic IDs', async () => {
     let pubSub = createMemoryPubSub({ epoch: 'e1' })
@@ -91,16 +98,16 @@ describe('server/pubsub (memory)', () => {
     })
 
     let rEvicted = await pubSub.replaySince?.('chat', p1.id)
-    assert.deepEqual(rEvicted, { status: 'expired', reason: 'history_expired' })
+    assert.deepEqual(verdict(rEvicted), { status: 'expired', reason: 'history_expired' })
 
     // Different epoch -> expired (epoch mismatch)
     let rWrongEpoch = await pubSub.replaySince?.('chat', 'other-2')
-    assert.deepEqual(rWrongEpoch, { status: 'expired', reason: 'epoch_mismatch' })
+    assert.deepEqual(verdict(rWrongEpoch), { status: 'expired', reason: 'epoch_mismatch' })
 
     // TTL expiry -> expired
     now += 20_000
     let rExpiredTtl = await pubSub.replaySince?.('chat', p3.id)
-    assert.deepEqual(rExpiredTtl, { status: 'expired', reason: 'history_expired' })
+    assert.deepEqual(verdict(rExpiredTtl), { status: 'expired', reason: 'history_expired' })
   })
 
   it('removes subscribers automatically when AbortSignal aborts (zero leak)', async () => {
@@ -150,7 +157,7 @@ describe('server/pubsub (memory)', () => {
     assert.deepEqual(received, ['<p>ok</p>'])
 
     let replayDisabled = await pubSub.replaySince?.('t', p.id)
-    assert.deepEqual(replayDisabled, { status: 'expired', reason: 'history_expired' })
+    assert.deepEqual(verdict(replayDisabled), { status: 'expired', reason: 'history_expired' })
 
     pubSub.close?.()
     assert.equal(pubSub.getSubscriberCount?.(), 0)
@@ -193,11 +200,11 @@ describe('server/pubsub (memory)', () => {
     })
 
     // Repeated replaySince after TTL sweep must keep returning history_expired
-    assert.deepEqual(await pubSub.replaySince?.('topic-0', firstPatch.id), {
+    assert.deepEqual(verdict(await pubSub.replaySince?.('topic-0', firstPatch.id)), {
       status: 'expired',
       reason: 'history_expired',
     })
-    assert.deepEqual(await pubSub.replaySince?.('topic-0', firstPatch.id), {
+    assert.deepEqual(verdict(await pubSub.replaySince?.('topic-0', firstPatch.id)), {
       status: 'expired',
       reason: 'history_expired',
     })
@@ -221,7 +228,7 @@ describe('server/pubsub (memory)', () => {
     })
     pubSub.close?.()
     assert.equal(removed, 1)
-    assert.deepEqual(await pubSub.replaySince?.('sig-topic', activePatch.id), {
+    assert.deepEqual(verdict(await pubSub.replaySince?.('sig-topic', activePatch.id)), {
       status: 'expired',
       reason: 'history_expired',
     })
@@ -229,7 +236,7 @@ describe('server/pubsub (memory)', () => {
     // historyTtlMs: 0 reports expired; NaN options fall back to defaults and keep replay working
     let noTtl = createMemoryPubSub({ epoch: 'nt', historyTtlMs: 0 })
     let np = await noTtl.publish('a', { topic: 'a', target: 'b', mode: 'replace', html: 'x', timestamp: 1 })
-    assert.deepEqual(await noTtl.replaySince?.('a', np.id), {
+    assert.deepEqual(verdict(await noTtl.replaySince?.('a', np.id)), {
       status: 'expired',
       reason: 'history_expired',
     })
@@ -329,13 +336,13 @@ describe('server/pubsub (memory)', () => {
       html: 'a3',
       timestamp: now,
     })
-    assert.deepEqual(await pubSub.replaySince?.('topic-a', topicA1.id), {
+    assert.deepEqual(verdict(await pubSub.replaySince?.('topic-a', topicA1.id)), {
       status: 'expired',
       reason: 'history_expired',
     })
 
     // Earliest evicted topic folded into globalEvictedSeq still reports expired
-    assert.deepEqual(await pubSub.replaySince?.('eph-0', firstEphemeral.id), {
+    assert.deepEqual(verdict(await pubSub.replaySince?.('eph-0', firstEphemeral.id)), {
       status: 'expired',
       reason: 'history_expired',
     })
@@ -482,7 +489,7 @@ describe('server/pubsub (memory)', () => {
       timestamp: now,
     })
     // Even after republishing, replaying from old hot1 (seq 1 < hot-topic watermark) returns expired
-    assert.deepEqual(await pubSub.replaySince?.('hot-topic', hot1.id), {
+    assert.deepEqual(verdict(await pubSub.replaySince?.('hot-topic', hot1.id)), {
       status: 'expired',
       reason: 'history_expired',
     })

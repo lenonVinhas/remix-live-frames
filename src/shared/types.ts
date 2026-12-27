@@ -7,7 +7,7 @@
 export type LiveFrameMode = 'replace' | 'append' | 'prepend'
 
 /** Why a client must resynchronize: the requested `Last-Event-ID` fell out of the bounded history (`history_expired`) or belongs to a previous broker epoch (`epoch_mismatch`). */
-export type LiveFrameResyncReason = 'history_expired' | 'epoch_mismatch'
+export type LiveFrameResyncReason = 'history_expired' | 'epoch_mismatch' | 'transport_gap'
 
 /** Wire payload of a `live-frame:patch` event (the JSON in the SSE `data:` field). */
 export interface LiveFramePatchPayload {
@@ -17,8 +17,10 @@ export interface LiveFramePatchPayload {
   readonly target: string
   /** How the HTML is applied. */
   readonly mode: LiveFrameMode
-  /** HTML fragment. Always treated as untrusted by the client sanitizer unless `trustScripts` is set. */
+  /** HTML fragment. Treated as untrusted by the client sanitizer unless `trustScripts` is set or `rendered` applies. */
   readonly html: string
+  /** Set by `publishRendered`: output of the server's own renderer, applied to a `<Frame>` as it is, components included. */
+  readonly rendered?: boolean
   /** Publication time in epoch milliseconds. */
   readonly timestamp: number
 }
@@ -49,4 +51,14 @@ export interface BackoffOptions {
   readonly jitterRatio?: number
   /** Random source returning a value in `[0, 1]`. Inject a deterministic function in tests. Default `Math.random`. */
   readonly random?: () => number
+}
+
+/** Payload of `live-frame:rejected`. */
+export interface LiveFrameRejectedPayload {
+  /** Topics that were asked for and are not being served. */
+  readonly topics: readonly string[]
+  /** Why: over the server's `maxTopics`, or left out by the client because the URL would be too long. */
+  readonly reason: 'too_many_topics' | 'url_too_long'
+  /** Most topics one connection may have, or most characters of its URL. */
+  readonly limit: number
 }

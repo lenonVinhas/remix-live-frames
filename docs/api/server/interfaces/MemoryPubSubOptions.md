@@ -20,6 +20,14 @@ How long a patch stays replayable. Default `300000` (5 minutes).
 
 ***
 
+### maxHistoryBytes?
+
+> `readonly` `optional` **maxHistoryBytes?**: `number`
+
+Memory for the replay history of all topics together, estimated at two bytes per character. The oldest entries go first. Default `67108864` (64 MiB).
+
+***
+
 ### maxHistoryPerChannel?
 
 > `readonly` `optional` **maxHistoryPerChannel?**: `number`

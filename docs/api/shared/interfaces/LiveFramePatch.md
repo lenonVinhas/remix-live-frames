@@ -12,7 +12,7 @@ A published patch: the wire payload plus its event ID.
 
 > `readonly` **html**: `string`
 
-HTML fragment. Always treated as untrusted by the client sanitizer unless `trustScripts` is set.
+HTML fragment. Treated as untrusted by the client sanitizer unless `trustScripts` is set or `rendered` applies.
 
 #### Inherited from
 
@@ -37,6 +37,18 @@ How the HTML is applied.
 #### Inherited from
 
 [`LiveFramePatchPayload`](LiveFramePatchPayload.md).[`mode`](LiveFramePatchPayload.md#mode)
+
+***
+
+### rendered?
+
+> `readonly` `optional` **rendered?**: `boolean`
+
+Set by `publishRendered`: output of the server's own renderer, applied to a `<Frame>` as it is, components included.
+
+#### Inherited from
+
+[`LiveFramePatchPayload`](LiveFramePatchPayload.md).[`rendered`](LiveFramePatchPayload.md#rendered)
 
 ***
 

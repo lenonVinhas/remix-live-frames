@@ -1,6 +1,6 @@
 {
   "name": "remix-live-frames",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Real-time HTML fragment updates for Remix 3 <Frame> regions over Server-Sent Events (SSE)",
   "author": "Lenon Vinhas <lenondev@gmail.com>",
   "license": "MIT",
@@ -51,6 +51,10 @@
     "./client": {
       "types": "./dist/client/index.d.ts",
       "default": "./dist/client/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing/index.d.ts",
+      "default": "./dist/testing/index.js"
     }
   },
   "scripts": {
@@ -59,9 +63,12 @@
     "test": "NODE_ENV=test remix test",
     "test:server": "NODE_ENV=test remix test --type server",
     "test:e2e": "NODE_ENV=test remix test --type e2e",
+    "test:browsers": "NODE_ENV=test remix test --type e2e --playwrightConfig playwright.browsers.config.ts --project firefox --project webkit",
     "typecheck": "tsc --noEmit",
     "docs:api": "typedoc",
     "docs:check": "typedoc --emit none && node scripts/check-docs.mjs",
+    "runtimes:check": "npm run build && node test/runtimes/run.mjs",
+    "install:check": "node scripts/install-test.mjs",
     "pack:check": "npm run build && publint && attw --pack . --profile esm-only"
   },
   "engines": {

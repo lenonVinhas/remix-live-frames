@@ -14,7 +14,7 @@ import {
   createMemoryPubSub,
   liveFramesMiddleware,
 } from '../../../src/server/index.ts'
-import { MultiplexDashboard, ResyncStatusPanel, ToggleLivePanel } from './public/panels.tsx'
+import { DocList, MultiplexDashboard, ResyncStatusPanel, ToggleLivePanel } from './public/panels.tsx'
 import { routes } from './routes.ts'
 
 function resolveFixtureAssetConfig() {
@@ -57,7 +57,6 @@ export function createE2eFixtureApp(options: { maxHistoryPerChannel?: number } =
   })
   let broker = createLiveFrameBroker({
     pubSub,
-    defaultHeartbeatMs: 15_000,
     defaultRetryMs: 60,
   })
   let { assetServer, entryFile } = resolveFixtureAssetConfig()
@@ -124,10 +123,23 @@ export function createE2eFixtureApp(options: { maxHistoryPerChannel?: number } =
     ),
   )
 
+  router.get(routes.docPage, (context) =>
+    renderDocument(
+      context,
+      'List Frame Test',
+      <main>
+        <Frame src={routes.docFrame.href()} />
+      </main>,
+    ),
+  )
+
+  router.get(routes.docFrame, (context) => context.render(<DocList items={[...docItems]} />))
+
   router.get(routes.togglePage, (context) =>
     renderDocument(context, 'Toggle Cleanup Test', <ToggleLivePanel />),
   )
 
+  let docItems = ['one']
   let innerSseHandler = createLiveFramesHandler()
   router.get(routes.liveStream, (context) => {
     streamRequests.push(context.url.search)
@@ -171,6 +183,7 @@ export function createE2eFixtureApp(options: { maxHistoryPerChannel?: number } =
     broker,
     pubSub,
     statusState,
+    docItems,
     streamRequests,
     forceDropAllStreams,
     close,

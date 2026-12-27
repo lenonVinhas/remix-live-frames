@@ -5,6 +5,8 @@ export const routes = route({
   multiplex: get('/multiplex'),
   resyncPage: get('/resync'),
   statusFrame: get('/frames/status'),
+  docPage: get('/doc'),
+  docFrame: get('/frames/doc'),
   togglePage: get('/toggle'),
   liveStream: get('/_live/frames'),
 })

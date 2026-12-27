@@ -57,7 +57,7 @@ export const LiveMessageList = clientEntry(
         <ul
           id="messages-list"
           data-live-hydrated="true"
-          mix={liveFrame({ topic: 'chat', target: 'messages', targetFrame: 'self' })}
+          mix={liveFrame({ topic: 'chat', target: 'messages' })}
         >
           {handle.props.initialMessages.map((msg, index) => (
             <li key={index}>{msg}</li>

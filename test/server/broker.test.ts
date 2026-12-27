@@ -4,6 +4,7 @@ import { describe, it } from 'remix/test'
 
 import { createLiveFrameBroker, createMemoryPubSub } from '../../src/server/index.ts'
 import type { LiveFramePubSub } from '../../src/server/index.ts'
+import { afterHello } from '../helpers/stream.ts'
 
 async function collectNextChunk(
   reader: ReadableStreamDefaultReader<Uint8Array>,
@@ -16,14 +17,14 @@ async function collectNextChunk(
 describe('server/broker', () => {
   it('escapes untrusted interpolations via SafeHtml and streams SSE patch events', async () => {
     let pubSub = createMemoryPubSub({ epoch: 'b1' })
-    let broker = createLiveFrameBroker({ pubSub, defaultRetryMs: 2_000, defaultHeartbeatMs: 0 })
+    let broker = createLiveFrameBroker({ pubSub, defaultRetryMs: 2_000, retryJitterRatio: 0, defaultHeartbeatMs: 0 })
     let ac = new AbortController()
 
     let stream = broker.createStream({
       topics: ['room:1'],
       signal: ac.signal,
     })
-    let reader = stream.getReader()
+    let reader = afterHello(stream)
 
     // Initial retry directive
     let retryChunk = await collectNextChunk(reader)
@@ -34,7 +35,7 @@ describe('server/broker', () => {
 
     let patchChunk = await collectNextChunk(reader)
     assert.ok(patchChunk)
-    assert.match(patchChunk, /^id: b1-1\nevent: live-frame:patch\ndata: /)
+    assert.match(patchChunk, /^id: b1-2\nevent: live-frame:patch\ndata: /)
     assert.ok(patchChunk.includes('&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;'))
     assert.equal(patchChunk.includes('<script>'), false)
 
@@ -58,7 +59,7 @@ describe('server/broker', () => {
       lastEventId: p1.id,
       signal: ac1.signal,
     })
-    let reader1 = stream1.getReader()
+    let reader1 = afterHello(stream1)
     let replayed = await collectNextChunk(reader1)
     assert.ok(replayed)
     assert.match(replayed, new RegExp(`^id: ${p2.id}\nevent: live-frame:patch`))
@@ -76,7 +77,7 @@ describe('server/broker', () => {
       lastEventId: p1.id,
       signal: ac2.signal,
     })
-    let reader2 = stream2.getReader()
+    let reader2 = afterHello(stream2)
     let resyncChunk = await collectNextChunk(reader2)
     assert.ok(resyncChunk)
     assert.match(resyncChunk, /event: live-frame:resync/)
@@ -141,7 +142,7 @@ describe('server/broker', () => {
     let broker = createLiveFrameBroker({ pubSub: asyncPubSub, defaultRetryMs: null, defaultHeartbeatMs: 0 })
     let ac = new AbortController()
     let stream = broker.createStream({ topics: ['chat'], lastEventId: 'e1-1', signal: ac.signal })
-    let reader = stream.getReader()
+    let reader = afterHello(stream)
 
     // Live events arrive out-of-order while replaySince is still pending
     activeListener?.({ id: 'e2-3', topic: 'chat', target: 'list', mode: 'append', html: '<li>3</li>', timestamp: 302 })
@@ -202,7 +203,7 @@ describe('server/broker', () => {
     assert.equal(unsubCount, 2)
 
     replayDeferred.resolve({ status: 'ok', patches: [] })
-    assert.equal((await stream2.getReader().read()).done, true)
+    assert.equal((await afterHello(stream2).read()).done, true)
   })
 
   it('cleans up subscriptions if replaySince() rejects, orders multi-topic replays, and closes active streams on broker.close()', async (t) => {
@@ -223,7 +224,7 @@ describe('server/broker', () => {
     }
 
     let failingBroker = createLiveFrameBroker({ pubSub: failingPubSub, defaultRetryMs: null, defaultHeartbeatMs: 0 })
-    let failReader = failingBroker.createStream({ topics: ['a', 'b'], lastEventId: 'e-1' }).getReader()
+    let failReader = afterHello(failingBroker.createStream({ topics: ['a', 'b'], lastEventId: 'e-1' }))
     let failEnd = await failReader.read()
     assert.equal(failEnd.done, true)
     assert.equal(unsubCount, 2)
@@ -237,7 +238,7 @@ describe('server/broker', () => {
 
     // Request topic 'a' before 'b' — replay must still emit ord-2 (b) before ord-3 (a)
     let stream = broker.createStream({ topics: ['a', 'b'], lastEventId: p1.id })
-    let reader = stream.getReader()
+    let reader = afterHello(stream)
     let first = await collectNextChunk(reader)
     let second = await collectNextChunk(reader)
     assert.match(first!, /^id: ord-2\n/)
@@ -255,7 +256,7 @@ describe('server/broker', () => {
     timers.advance(20_000)
 
     // Creating a stream after broker.close() returns an immediately closed stream; publish rejects
-    let postCloseReader = broker.createStream({ topics: ['a'] }).getReader()
+    let postCloseReader = afterHello(broker.createStream({ topics: ['a'] }))
     assert.equal((await postCloseReader.read()).done, true)
 
     let publishCalls = 0
@@ -292,7 +293,7 @@ describe('server/broker', () => {
     }
 
     let broker = createLiveFrameBroker({ pubSub: throwingPubSub, defaultRetryMs: null, defaultHeartbeatMs: 0 })
-    let reader = broker.createStream({ topics: ['first', 'second'] }).getReader()
+    let reader = afterHello(broker.createStream({ topics: ['first', 'second'] }))
     let end = await reader.read()
     assert.equal(end.done, true)
     assert.equal(unsubCount, 1)

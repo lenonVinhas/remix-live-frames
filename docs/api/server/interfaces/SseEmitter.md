@@ -60,17 +60,29 @@ Writes an SSE message.
 
 ***
 
+### exemptQueued()?
+
+> `optional` **exemptQueued**(): `void`
+
+Stops counting what is already queued towards `maxBufferedBytes`. Call it after a bounded initial burst.
+
+#### Returns
+
+`void`
+
+***
+
 ### onClose()?
 
 > `optional` **onClose**(`listener`): `void`
 
-Registers a listener invoked once when the stream closes.
+Registers a listener invoked once when the stream closes, with `'slow_consumer'` if that is why.
 
 #### Parameters
 
 ##### listener
 
-() => `void`
+(`reason?`) => `void`
 
 #### Returns
 

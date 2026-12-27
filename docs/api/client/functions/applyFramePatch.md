@@ -8,7 +8,7 @@ Sanitizes (unless disabled) and applies a patch.
 
 ### patch
 
-`Pick`\<[`LiveFramePatch`](../../shared/interfaces/LiveFramePatch.md), `"mode"` \| `"html"`\>
+`Pick`\<[`LiveFramePatch`](../../shared/interfaces/LiveFramePatch.md), `"mode"` \| `"html"` \| `"rendered"`\>
 
 Mode and HTML to apply.
 

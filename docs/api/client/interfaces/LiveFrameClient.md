@@ -8,7 +8,7 @@ A multiplexed live-frame connection. All subscriptions share one `EventSource`, 
 
 > `readonly` **events**: `EventTarget`
 
-Observability target dispatching `CustomEvent`s: `statuschange` (detail: new status), `patch` (detail: the patch), `resync` (detail: the resync payload) and `error` (detail: the error).
+Observability target dispatching `CustomEvent`s: `statuschange` (detail: new status), `patch` (detail: the patch), `resync` (detail: the resync payload), `rejected` (detail: the topics over the server limit), `denied` (detail: `{ status }`; the client then closes), `incompatible` (detail: the client and server protocol versions; the client then closes) and `error` (detail: the error).
 
 ***
 

@@ -17,6 +17,7 @@ describe('examples/quickstart (README server snippet)', () => {
     let reader = sse.body!.getReader()
     let decoder = new TextDecoder()
     await reader.read() // initial `retry:` directive
+    await reader.read() // protocol greeting
 
     let post = await router.fetch('https://example.com/messages', { method: 'POST' })
     assert.equal(post.status, 204)

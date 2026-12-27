@@ -1,6 +1,8 @@
 const encoder = new TextEncoder()
 const LINE_BREAK_PATTERN = /\r\n|\r|\n/
 const SINGLE_LINE_STRIP_PATTERN = /[\r\n]/g
+const DEFAULT_MAX_BUFFERED_BYTES = 1_048_576
+const DEFAULT_SLOW_CONSUMER_GRACE_MS = 5_000
 
 /** Fields of a single SSE message. */
 export interface SseEventInput {
@@ -24,8 +26,10 @@ export interface SseEmitter {
   comment(text: string): void
   /** Closes the stream and runs cleanup. */
   close(): void
-  /** Registers a listener invoked once when the stream closes. */
-  onClose?(listener: () => void): void
+  /** Stops counting what is already queued towards `maxBufferedBytes`. Call it after a bounded initial burst. */
+  exemptQueued?(): void
+  /** Registers a listener invoked once when the stream closes, with `'slow_consumer'` if that is why. */
+  onClose?(listener: (reason?: 'slow_consumer') => void): void
 }
 
 /** Options for {@link createSseStream}. */
@@ -34,6 +38,12 @@ export interface CreateSseStreamOptions {
   readonly retryMs?: number | null
   /** Interval between `: heartbeat <timestamp>` comments. `null`, `undefined` or `0` disables heartbeats. */
   readonly heartbeatIntervalMs?: number | null
+  /** Sends each heartbeat as an event of this name, which page code can see, instead of as a comment. */
+  readonly heartbeatEvent?: string
+  /** Bytes a consumer may leave unread before the stream is errored and cleaned up. Default `1048576`; `null` removes the limit. */
+  readonly maxBufferedBytes?: number | null
+  /** Time a consumer that is over `maxBufferedBytes` has to read what was queued then, so that a burst does not count as slowness. Default `5000`. */
+  readonly slowConsumerGraceMs?: number
   /** Aborting this signal closes the stream and runs cleanup. Pass `request.signal`. */
   readonly signal?: AbortSignal
   /** Clock used for heartbeat timestamps. Default `Date.now`. */
@@ -94,14 +104,23 @@ export function formatSseComment(comment: string): string {
 export function createSseStream(options: CreateSseStreamOptions = {}): ReadableStream<Uint8Array> {
   let { retryMs, heartbeatIntervalMs, signal, onStart } = options
   let now = options.now ?? Date.now
+  let maxBufferedBytes =
+    options.maxBufferedBytes === undefined
+      ? DEFAULT_MAX_BUFFERED_BYTES
+      : (options.maxBufferedBytes ?? Number.POSITIVE_INFINITY)
+  // Bytes written since the last exemption. The queue is FIFO, so this caps how much of it counts.
+  let countedBytes = 0
+  let writtenBytes = 0
+  let graceMs = options.slowConsumerGraceMs ?? DEFAULT_SLOW_CONSUMER_GRACE_MS
+  let graceTimer: ReturnType<typeof setTimeout> | undefined
 
   let closed = false
   let heartbeatTimer: ReturnType<typeof setInterval> | undefined
   let cleanupFn: (() => void) | undefined
-  let closeListeners = new Set<() => void>()
+  let closeListeners = new Set<(reason?: 'slow_consumer') => void>()
   let streamController: ReadableStreamDefaultController<Uint8Array> | undefined
 
-  function teardown(closeController: boolean): void {
+  function teardown(closeController: boolean, reason?: 'slow_consumer'): void {
     if (closed) return
     closed = true
 
@@ -110,11 +129,12 @@ export function createSseStream(options: CreateSseStreamOptions = {}): ReadableS
       heartbeatTimer = undefined
     }
 
+    disarmGrace()
     signal?.removeEventListener('abort', handleAbort)
 
     for (let listener of Array.from(closeListeners)) {
       try {
-        listener()
+        listener(reason)
       } catch {
         // Ignore close listener errors during teardown.
       }
@@ -144,14 +164,42 @@ export function createSseStream(options: CreateSseStreamOptions = {}): ReadableS
     }
   }
 
+  function queuedBytes(): number {
+    return -(streamController?.desiredSize ?? 0)
+  }
+
+  function disarmGrace(): void {
+    clearTimeout(graceTimer)
+    graceTimer = undefined
+  }
+
+  // The queue is FIFO: the consumer caught up if it has read everything written before `mark`.
+  function armGrace(): void {
+    if (graceTimer !== undefined) return
+    let mark = writtenBytes
+    graceTimer = setTimeout(() => {
+      graceTimer = undefined
+      let controller = streamController
+      if (closed || !controller || writtenBytes - queuedBytes() >= mark) return
+      teardown(false, 'slow_consumer')
+      // Erroring, unlike closing, discards the queue. The client reconnects and resumes.
+      controller.error(new Error('SSE consumer is too slow: maxBufferedBytes exceeded'))
+    }, graceMs)
+  }
+
   function handleAbort(): void {
     teardown(true)
   }
 
   function enqueueText(text: string): void {
     if (closed || !streamController) return
+    // Checked before writing, so a single message larger than the limit does not count.
+    if (Math.min(queuedBytes(), countedBytes) > maxBufferedBytes) armGrace()
     try {
-      streamController.enqueue(encoder.encode(text))
+      let chunk = encoder.encode(text)
+      countedBytes += chunk.byteLength
+      writtenBytes += chunk.byteLength
+      streamController.enqueue(chunk)
     } catch {
       teardown(false)
     }
@@ -169,6 +217,10 @@ export function createSseStream(options: CreateSseStreamOptions = {}): ReadableS
     },
     close() {
       teardown(true)
+    },
+    exemptQueued() {
+      countedBytes = 0
+      disarmGrace()
     },
     onClose(listener) {
       if (closed) {
@@ -204,7 +256,11 @@ export function createSseStream(options: CreateSseStreamOptions = {}): ReadableS
         heartbeatIntervalMs > 0
       ) {
         heartbeatTimer = setInterval(() => {
-          enqueueText(formatSseComment(`heartbeat ${now()}`))
+          enqueueText(
+            options.heartbeatEvent
+              ? formatSseEvent({ event: options.heartbeatEvent, data: String(now()) })
+              : formatSseComment(`heartbeat ${now()}`),
+          )
         }, heartbeatIntervalMs)
       }
 
@@ -245,5 +301,5 @@ export function createSseStream(options: CreateSseStreamOptions = {}): ReadableS
     cancel() {
       teardown(false)
     },
-  })
+  }, { highWaterMark: 0, size: (chunk) => chunk?.byteLength ?? 0 })
 }

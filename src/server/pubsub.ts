@@ -14,6 +14,8 @@ export type ReplayResult =
       readonly status: 'expired'
       /** Why replay is not possible. */
       readonly reason?: 'history_expired' | 'epoch_mismatch'
+      /** Latest event ID. Lets the client resume from here after resynchronizing, instead of resyncing again. */
+      readonly lastEventId?: string
     }
 
 /** Contract for the transport that fans patches out to subscribers. Implement it to share patches across processes (Redis, Postgres, ...). The default is {@link createMemoryPubSub}. */
@@ -28,6 +30,17 @@ export interface LiveFramePubSub {
   ): () => void
   /** Optional. Returns the patches published after `lastEventId`, or `expired` if that is no longer possible. */
   replaySince?(topic: string, lastEventId: string): Promise<ReplayResult>
+  /**
+   * Optional. An event ID to resume from: replaying since it returns only what is published after this call.
+   * `null` if this transport cannot replay.
+   */
+  currentEventId?(): string | null | Promise<string | null>
+  /**
+   * Optional, and needed by any transport over a network. Call `listener` when messages may not have reached
+   * the subscribers, typically after reconnecting: with a topic, or without one if any topic may be affected.
+   * The broker then tells the clients to refresh. Returns a function that removes the listener.
+   */
+  onGap?(listener: (topic?: string) => void): () => void
   /** Optional. Number of active subscribers for a topic (or in total). Useful for tests and leak checks. */
   getSubscriberCount?(topic?: string): number
   /** Optional. Releases resources and detaches every subscriber. */
@@ -40,6 +53,8 @@ export interface MemoryPubSubOptions {
   readonly epoch?: string
   /** Ring-buffer size per topic used for replay. `0` disables history. Default `100`. */
   readonly maxHistoryPerChannel?: number
+  /** Memory for the replay history of all topics together, estimated at two bytes per character. The oldest entries go first. Default `67108864` (64 MiB). */
+  readonly maxHistoryBytes?: number
   /** How long a patch stays replayable. Default `300000` (5 minutes). */
   readonly historyTtlMs?: number
   /** Clock in milliseconds. Default `Date.now`. */
@@ -59,6 +74,7 @@ interface ChannelHistory {
 }
 
 const DEFAULT_MAX_HISTORY = 100
+const DEFAULT_MAX_HISTORY_BYTES = 64 * 1024 * 1024
 const DEFAULT_HISTORY_TTL_MS = 5 * 60_000
 const MAX_WATERMARK_TOPICS = 4_096
 
@@ -68,7 +84,9 @@ const MAX_WATERMARK_TOPICS = 4_096
  * It does not share state across processes; use a custom adapter for multi-instance deployments.
  */
 export function createMemoryPubSub(options?: MemoryPubSubOptions): LiveFramePubSub {
-  let epoch = options?.epoch?.trim() || crypto.randomUUID().slice(0, 8)
+  // Drawn on first use: Workers do not allow random values at module scope.
+  let drawnEpoch = options?.epoch?.trim() || ''
+  let epoch = () => (drawnEpoch ||= crypto.randomUUID().slice(0, 8))
   let maxHistory =
     typeof options?.maxHistoryPerChannel === 'number' &&
     Number.isFinite(options.maxHistoryPerChannel)
@@ -78,9 +96,13 @@ export function createMemoryPubSub(options?: MemoryPubSubOptions): LiveFramePubS
     typeof options?.historyTtlMs === 'number' && Number.isFinite(options.historyTtlMs)
       ? Math.max(0, options.historyTtlMs)
       : DEFAULT_HISTORY_TTL_MS
+  let maxHistoryBytes = options?.maxHistoryBytes ?? DEFAULT_MAX_HISTORY_BYTES
   let now = options?.now ?? Date.now
 
   let seq = 0
+  // Every entry still in a history, oldest first, to find what to drop when over `maxHistoryBytes`.
+  let retained = new Map<number, { topic: string; bytes: number }>()
+  let retainedBytes = 0
   let closed = false
   let lastSweepAt = now()
   let globalEvictedSeq = 0
@@ -88,6 +110,11 @@ export function createMemoryPubSub(options?: MemoryPubSubOptions): LiveFramePubS
   let activeUnsubscribers = new Set<() => void>()
   let histories = new Map<string, ChannelHistory>()
   let evictedWatermarks = new Map<string, number>()
+
+  // Takes a new sequence number, so that resuming from it is past everything already evicted.
+  function resumePoint(): string {
+    return `${epoch()}-${++seq}`
+  }
 
   function recordWatermark(topic: string, evictedSeq: number): void {
     if (evictedSeq <= 0) return
@@ -106,6 +133,25 @@ export function createMemoryPubSub(options?: MemoryPubSubOptions): LiveFramePubS
     }
   }
 
+  // Call for every entry that leaves a history.
+  function release(entrySeq: number): void {
+    retainedBytes -= retained.get(entrySeq)?.bytes ?? 0
+    retained.delete(entrySeq)
+  }
+
+  function trimToBudget(): void {
+    for (let [oldestSeq, { topic }] of retained) {
+      if (retainedBytes <= maxHistoryBytes) break
+      let history = histories.get(topic)
+      // The oldest of all is also the oldest of its topic.
+      if (history?.entries[0]?.seq === oldestSeq) {
+        history.entries.shift()
+        history.evictedSeq = Math.max(history.evictedSeq, oldestSeq)
+      }
+      release(oldestSeq)
+    }
+  }
+
   function pruneChannelHistory(
     topic: string,
     channelHistory: ChannelHistory,
@@ -115,6 +161,7 @@ export function createMemoryPubSub(options?: MemoryPubSubOptions): LiveFramePubS
       let last = channelHistory.entries.at(-1)
       if (last) {
         channelHistory.evictedSeq = Math.max(channelHistory.evictedSeq, last.seq)
+        for (let entry of channelHistory.entries) release(entry.seq)
         channelHistory.entries = []
       }
       recordWatermark(topic, channelHistory.evictedSeq)
@@ -126,11 +173,13 @@ export function createMemoryPubSub(options?: MemoryPubSubOptions): LiveFramePubS
     while (channelHistory.entries.length > 0 && channelHistory.entries[0]!.storedAt < cutoff) {
       let removed = channelHistory.entries.shift()!
       channelHistory.evictedSeq = Math.max(channelHistory.evictedSeq, removed.seq)
+      release(removed.seq)
     }
 
     while (channelHistory.entries.length > maxHistory) {
       let removed = channelHistory.entries.shift()!
       channelHistory.evictedSeq = Math.max(channelHistory.evictedSeq, removed.seq)
+      release(removed.seq)
     }
 
     if (
@@ -165,7 +214,7 @@ export function createMemoryPubSub(options?: MemoryPubSubOptions): LiveFramePubS
       let patch: LiveFramePatch = {
         ...payload,
         topic,
-        id: `${epoch}-${nextSeq}`,
+        id: `${epoch()}-${nextSeq}`,
       }
 
       if (maxHistory > 0 && historyTtlMs > 0) {
@@ -181,7 +230,11 @@ export function createMemoryPubSub(options?: MemoryPubSubOptions): LiveFramePubS
         }
         channelHistory.entries.push({ seq: nextSeq, patch, storedAt: currentTime })
         channelHistory.lastUpdatedAt = currentTime
+        let bytes = (patch.html.length + patch.topic.length + patch.target.length + 100) * 2
+        retained.set(nextSeq, { topic, bytes })
+        retainedBytes += bytes
         pruneChannelHistory(topic, channelHistory, currentTime)
+        trimToBudget()
         if (currentTime < lastSweepAt) {
           lastSweepAt = currentTime
         }
@@ -237,15 +290,20 @@ export function createMemoryPubSub(options?: MemoryPubSubOptions): LiveFramePubS
       return unsubscribe
     },
 
+    currentEventId() {
+      if (closed || maxHistory === 0 || historyTtlMs === 0) return null
+      return resumePoint()
+    },
+
     async replaySince(rawTopic, lastEventId) {
       let topic = validateTopic(rawTopic)
       if (closed || maxHistory === 0 || historyTtlMs === 0) {
-        return { status: 'expired', reason: 'history_expired' }
+        return { status: 'expired', reason: 'history_expired', lastEventId: resumePoint() }
       }
 
       let parsed = parseEventId(lastEventId)
-      if (!parsed || parsed.epoch !== epoch) {
-        return { status: 'expired', reason: 'epoch_mismatch' }
+      if (!parsed || parsed.epoch !== epoch()) {
+        return { status: 'expired', reason: 'epoch_mismatch', lastEventId: resumePoint() }
       }
 
       let channelHistory = histories.get(topic)
@@ -254,7 +312,7 @@ export function createMemoryPubSub(options?: MemoryPubSubOptions): LiveFramePubS
       if (!channelHistory) {
         let deletedWatermark = Math.max(globalEvictedSeq, topicWatermark)
         if (parsed.seq <= deletedWatermark || parsed.seq > seq) {
-          return { status: 'expired', reason: 'history_expired' }
+          return { status: 'expired', reason: 'history_expired', lastEventId: resumePoint() }
         }
         return { status: 'ok', patches: [] }
       }
@@ -262,7 +320,7 @@ export function createMemoryPubSub(options?: MemoryPubSubOptions): LiveFramePubS
       let deleted = pruneChannelHistory(topic, channelHistory, now())
       let effectiveEvicted = Math.max(topicWatermark, channelHistory.evictedSeq)
       if (deleted || parsed.seq <= effectiveEvicted || parsed.seq > seq) {
-        return { status: 'expired', reason: 'history_expired' }
+        return { status: 'expired', reason: 'history_expired', lastEventId: resumePoint() }
       }
 
       let missed = channelHistory.entries
@@ -291,6 +349,8 @@ export function createMemoryPubSub(options?: MemoryPubSubOptions): LiveFramePubS
       activeUnsubscribers.clear()
       subscribers.clear()
       histories.clear()
+      retained.clear()
+      retainedBytes = 0
       evictedWatermarks.clear()
     },
   }

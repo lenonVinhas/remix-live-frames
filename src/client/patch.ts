@@ -1,6 +1,7 @@
 import type { FrameHandle } from 'remix/component'
 
 import type { LiveFramePatch } from '../shared/index.ts'
+import { hasTrustedTypes, parseInto } from './trusted.ts'
 
 /** Where and how {@link applyFramePatch} applies a patch. */
 export interface ApplyFramePatchOptions {
@@ -21,6 +22,7 @@ const DISALLOWED_TAGS = new Set([
   'embed',
   'applet',
   'base',
+  'link',
   'animate',
   'animatetransform',
   'animatemotion',
@@ -84,9 +86,23 @@ function isDangerousUrlValue(attrName: string, rawValue: string): boolean {
   return DANGEROUS_URL_PATTERN.test(normalized)
 }
 
+// Reads a DOM member from the prototype chain. A <form> lets a field named `children`, `attributes`
+// or `remove` replace the member of the same name (DOM clobbering), which would hide content from
+// the sanitizer.
+export function member<T extends Node, K extends keyof T>(node: T, name: K): T[K] {
+  for (let proto = Object.getPrototypeOf(node); proto; proto = Object.getPrototypeOf(proto)) {
+    let descriptor = Object.getOwnPropertyDescriptor(proto, name)
+    if (!descriptor) continue
+    if (descriptor.get) return descriptor.get.call(node) as T[K]
+    return (descriptor.value as Function).bind(node) as T[K]
+  }
+  let own = node[name]
+  return typeof own === 'function' ? (own.bind(node) as T[K]) : own
+}
+
 function isDisallowedMetaElement(el: Element): boolean {
-  if (el.tagName.toLowerCase() !== 'meta') return false
-  for (let attr of Array.from(el.attributes)) {
+  if (member(el, 'tagName').toLowerCase() !== 'meta') return false
+  for (let attr of Array.from(member(el, 'attributes'))) {
     if (
       attr.name.toLowerCase() === 'http-equiv' &&
       decodeBasicEntities(attr.value).trim().toLowerCase() === 'refresh'
@@ -97,24 +113,43 @@ function isDisallowedMetaElement(el: Element): boolean {
   return false
 }
 
-function sanitizeTemplateNode(template: HTMLTemplateElement): string {
-  let stack: Element[] = Array.from(template.content.children)
+function isCrossOrigin(rawValue: string): boolean {
+  let value = decodeBasicEntities(rawValue).replace(/[\u0000-\u001f]+/g, '').trim()
+  let base = globalThis.location?.href ?? 'http://same-origin.invalid/'
+  try {
+    return new URL(value, base).origin !== new URL(base).origin
+  } catch {
+    return true
+  }
+}
+
+/** A form may submit within the page's origin, never to another one. */
+function isForeignFormTarget(attrName: string, value: string): boolean {
+  return (attrName === 'action' || attrName === 'formaction') && isCrossOrigin(value)
+}
+
+// Removes what is not allowed from these elements and their descendants, in place.
+function cleanElements(roots: Iterable<Element>): void {
+  let stack: Element[] = Array.from(roots)
   while (stack.length > 0) {
     let el = stack.pop()!
-    let tag = el.tagName.toLowerCase()
+    let tag = member(el, 'tagName').toLowerCase()
     if (DISALLOWED_TAGS.has(tag) || isDisallowedMetaElement(el)) {
-      el.remove()
+      member(el, 'remove')()
       continue
     }
 
-    for (let attr of Array.from(el.attributes)) {
+    for (let attr of Array.from(member(el, 'attributes'))) {
       let name = attr.name.toLowerCase()
       if (name.startsWith('on') || name === 'srcdoc') {
-        el.removeAttribute(attr.name)
+        member(el, 'removeAttribute')(attr.name)
         continue
       }
-      if (URL_ATTRS.has(name) && isDangerousUrlValue(name, attr.value)) {
-        el.removeAttribute(attr.name)
+      if (
+        (URL_ATTRS.has(name) && isDangerousUrlValue(name, attr.value)) ||
+        isForeignFormTarget(name, attr.value)
+      ) {
+        member(el, 'removeAttribute')(attr.name)
       }
     }
 
@@ -127,102 +162,124 @@ function sanitizeTemplateNode(template: HTMLTemplateElement): string {
       }
     }
 
-    for (let child of Array.from(el.children)) {
+    for (let child of Array.from(member(el, 'children'))) {
       stack.push(child)
     }
   }
+}
 
+function sanitizeTemplateNode(template: HTMLTemplateElement): string {
+  cleanElements(template.content.children)
   return template.innerHTML
 }
 
-function sanitizeWithoutDom(html: string): string {
+// The HTML parser is not round-trip safe: serialized markup can parse into a different tree, where
+// text that looked harmless becomes a live element (mutation XSS). The result is only returned once
+// parsing and cleaning it again changes nothing, so what was inspected is what gets inserted.
+function sanitizeUntilStable(template: HTMLTemplateElement, html: string): string {
   let current = html
-  let stabilized = false
-
   for (let pass = 0; pass < MAX_SANITIZE_PASSES; pass++) {
-    let next = current.replace(
-      /<(script|iframe|object|applet|animate|animatetransform|animatemotion|set)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,
-      '',
-    )
-    if (next === current) {
-      stabilized = true
-      break
-    }
+    parseInto(template, current)
+    let next = sanitizeTemplateNode(template)
+    if (next === current) return current
     current = next
   }
+  return ''
+}
 
-  if (!stabilized) {
-    return ''
-  }
-
-  stabilized = false
-  for (let pass = 0; pass < MAX_SANITIZE_PASSES; pass++) {
-    let next = current
-      .replace(
-        /<\/?(script|iframe|object|embed|applet|base|animate|animatetransform|animatemotion|set)\b[^>]*\/?>/gi,
-        '',
-      )
-      .replace(/<meta\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi, (tag) => {
-        let m = /(?:[\s/]+|(?<=["']))http-equiv\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(
-          tag,
-        )
-        if (!m) return tag
-        let val = decodeBasicEntities(m[1] ?? m[2] ?? m[3] ?? '')
-          .trim()
-          .toLowerCase()
-        return val === 'refresh' ? '' : tag
-      })
-      .replace(/(?:[\s/]+|(?<=["']))(?:on[a-z]+|srcdoc)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, ' ')
-      .replace(
-        /(?:[\s/]+|(?<=["']))(href|src|xlink:href|action|formaction|poster|cite|background|srcset)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi,
-        (match, attr: string, dq?: string, sq?: string, uq?: string) => {
-          let val = dq ?? sq ?? uq ?? ''
-          return isDangerousUrlValue(attr, val) ? ' ' : match
-        },
-      )
-
-    if (next === current) {
-      stabilized = true
-      break
-    }
-    current = next
-  }
-
-  if (!stabilized) {
-    return ''
-  }
-
-  return current
+// Without an HTML parser there is no reliable way to tell markup from text, so none of it is kept.
+export function escapeHtml(html: string): string {
+  return html
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
 }
 
 /**
  * Sanitizes an HTML fragment.
  *
- * Removes `script`, `iframe`, `object`, `embed`, `applet`, `base`, SVG animation tags and `meta http-equiv=refresh`, all `on*` and `srcdoc` attributes, and dangerous URLs (`javascript:`, `vbscript:`, scriptable `data:`) in URL attributes. Uses an inert `<template>` when a DOM is available, and a fail-closed text fallback otherwise.
+ * Removes `script`, `link`, `iframe`, `object`, `embed`, `applet`, `base`, SVG animation tags and `meta http-equiv=refresh`, all `on*` and `srcdoc` attributes, `action`/`formaction` pointing to another origin, and dangerous URLs (`javascript:`, `vbscript:`, scriptable `data:`) in URL attributes. Uses an inert `<template>`. Without a DOM the whole input is escaped, so it renders as text.
+ *
+ * `<style>` is kept, because Remix `css()` emits it with server-rendered components.
  *
  * @param html - Untrusted fragment.
  * @param doc - Document used to create the template. Defaults to the global `document`.
- * @returns Sanitized HTML (an empty string if sanitization cannot stabilize).
+ * @returns Sanitized HTML (an empty string if sanitization cannot stabilize; escaped text without a DOM).
  */
 export function sanitizeFragmentHtml(html: string, doc?: Document): string {
   let targetDoc = doc ?? (typeof document !== 'undefined' ? document : undefined)
   if (targetDoc && typeof targetDoc.createElement === 'function') {
     let template = targetDoc.createElement('template')
     if (template && 'content' in template && template.content && 'children' in template.content) {
-      template.innerHTML = html
-      return sanitizeTemplateNode(template as HTMLTemplateElement)
+      return sanitizeUntilStable(template as HTMLTemplateElement, html)
     }
   }
-  return sanitizeWithoutDom(html)
+  return escapeHtml(html)
 }
 
-function parseTemplateFragment(element: Element, html: string): DocumentFragment {
+const FOREIGN_WRAPPERS: Record<string, string> = {
+  'http://www.w3.org/2000/svg': 'svg',
+  'http://www.w3.org/1998/Math/MathML': 'math',
+}
+
+function parseTemplateFragment(element: Element, html: string, clean: boolean): DocumentFragment {
   let doc = element.ownerDocument ?? (typeof document !== 'undefined' ? document : undefined)
   if (!doc || typeof doc.createElement !== 'function') {
     throw new Error('Cannot parse HTML fragment: missing ownerDocument')
   }
   let template = doc.createElement('template') as HTMLTemplateElement
-  template.innerHTML = html
+  let wrapper =
+    element.localName === 'foreignObject' ? undefined : FOREIGN_WRAPPERS[element.namespaceURI ?? '']
+  if (!wrapper) {
+    parseInto(template, html)
+    return template.content
+  }
+
+  // Inside <svg> or <math> the same text parses differently, so parse it there and clean the
+  // resulting nodes, which are exactly the ones inserted.
+  parseInto(template, `<${wrapper}>${html}</${wrapper}>`)
+  let root = template.content.firstElementChild!
+  if (clean) cleanElements(root.children)
+  let fragment = doc.createDocumentFragment()
+  fragment.append(...Array.from(root.childNodes))
+  return fragment
+}
+
+// Nodes added by `append`/`prepend`. A hydrated component does not know them, so its re-render
+// after a `<Frame>` reload would leave them next to the freshly rendered ones.
+// Weak, so that a node the application removes can be collected.
+const insertedByPatches = new WeakMap<Element, WeakSet<ChildNode>>()
+
+function rememberInsertedNodes(element: Element, nodes: ChildNode[]): void {
+  let inserted = insertedByPatches.get(element) ?? new WeakSet()
+  for (let node of nodes) inserted.add(node)
+  insertedByPatches.set(element, inserted)
+}
+
+/** Nodes that patches have added to `element` so far. */
+export function patchedNodes(element: Element): ChildNode[] {
+  let inserted = insertedByPatches.get(element)
+  if (!inserted) return []
+  return Array.from(member(element, 'childNodes') ?? []).filter((node) => inserted.has(node))
+}
+
+/** Removes nodes previously added by patches. */
+export function removePatchedNodes(element: Element, nodes: readonly ChildNode[]): void {
+  for (let node of nodes) {
+    insertedByPatches.get(element)?.delete(node)
+    member(node, 'remove')()
+  }
+}
+
+// `FrameHandle.replace` assigns strings to `innerHTML`, which Trusted Types refuses, but takes nodes as they are.
+function frameContent(html: string): string | DocumentFragment {
+  if (!hasTrustedTypes() || typeof document === 'undefined') return html
+  let template = document.createElement('template')
+  parseInto(template, html.trim())
+  // As Remix does: fallback markup must stay inactive.
+  for (let noscript of Array.from(template.content.querySelectorAll('noscript'))) noscript.replaceChildren()
   return template.content
 }
 
@@ -235,23 +292,33 @@ function parseTemplateFragment(element: Element, html: string): DocumentFragment
  * @throws {TypeError} If the mode is unsupported.
  */
 export async function applyFramePatch(
-  patch: Pick<LiveFramePatch, 'mode' | 'html'>,
+  patch: Pick<LiveFramePatch, 'mode' | 'html' | 'rendered'>,
   options: ApplyFramePatchOptions,
 ): Promise<void> {
-  let safeHtml = options.sanitizeHtml
+  // The server's own render goes through a frame untouched: Remix hydrates only what enters by one, and reads
+  // the components from markers and a data script that sanitizing would remove.
+  let isRender = patch.rendered === true && patch.mode === 'replace' && Boolean(options.frame)
+  let safeHtml = isRender
+    ? patch.html
+    : options.sanitizeHtml
     ? options.sanitizeHtml(patch.html)
     : options.trustScripts
       ? patch.html
       : sanitizeFragmentHtml(patch.html, options.element?.ownerDocument)
 
+  let clean = !options.sanitizeHtml && !options.trustScripts
+
   if (patch.mode === 'replace') {
     if (options.frame) {
-      await options.frame.replace(safeHtml)
+      // `FrameContent` does not list `DocumentFragment`, but the runtime renders one as it is. The
+      // Trusted Types browser test fails if a Remix release stops doing so.
+      await options.frame.replace(frameContent(safeHtml) as string)
       return
     }
     if (options.element) {
-      let fragment = parseTemplateFragment(options.element, safeHtml)
-      options.element.replaceChildren(fragment)
+      let fragment = parseTemplateFragment(options.element, safeHtml, clean)
+      member(options.element, 'replaceChildren')(fragment)
+      insertedByPatches.delete(options.element)
       return
     }
     throw new Error('Live frame patch requires either a FrameHandle or a host Element')
@@ -264,11 +331,12 @@ export async function applyFramePatch(
       )
     }
 
-    let fragment = parseTemplateFragment(options.element, safeHtml)
+    let fragment = parseTemplateFragment(options.element, safeHtml, clean)
+    rememberInsertedNodes(options.element, Array.from(fragment.childNodes ?? []))
     if (patch.mode === 'append') {
-      options.element.append(fragment)
+      member(options.element, 'append')(fragment)
     } else {
-      options.element.prepend(fragment)
+      member(options.element, 'prepend')(fragment)
     }
     return
   }

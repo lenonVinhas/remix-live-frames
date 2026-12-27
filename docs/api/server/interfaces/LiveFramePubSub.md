@@ -16,6 +16,19 @@ Optional. Releases resources and detaches every subscriber.
 
 ***
 
+### currentEventId()?
+
+> `optional` **currentEventId**(): `string` \| `Promise`\<`string` \| `null`\> \| `null`
+
+Optional. An event ID to resume from: replaying since it returns only what is published after this call.
+`null` if this transport cannot replay.
+
+#### Returns
+
+`string` \| `Promise`\<`string` \| `null`\> \| `null`
+
+***
+
 ### getSubscriberCount()?
 
 > `optional` **getSubscriberCount**(`topic?`): `number`
@@ -31,6 +44,26 @@ Optional. Number of active subscribers for a topic (or in total). Useful for tes
 #### Returns
 
 `number`
+
+***
+
+### onGap()?
+
+> `optional` **onGap**(`listener`): () => `void`
+
+Optional, and needed by any transport over a network. Call `listener` when messages may not have reached
+the subscribers, typically after reconnecting: with a topic, or without one if any topic may be affected.
+The broker then tells the clients to refresh. Returns a function that removes the listener.
+
+#### Parameters
+
+##### listener
+
+(`topic?`) => `void`
+
+#### Returns
+
+() => `void`
 
 ***
 

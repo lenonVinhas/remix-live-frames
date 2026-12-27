@@ -96,6 +96,7 @@ export function typecheckSnippets(files) {
           'remix-live-frames/shared': ['./src/shared/index.ts'],
           'remix-live-frames/server': ['./src/server/index.ts'],
           'remix-live-frames/client': ['./src/client/index.ts'],
+          'remix-live-frames/testing': ['./src/testing/index.ts'],
         },
       },
       include: ['./**/*.ts', './**/*.tsx'],

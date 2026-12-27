@@ -4,7 +4,7 @@
 
 Creates the request handler that serves the SSE endpoint.
 
-It validates topics (`400` on missing, invalid or too many), runs `authorize`, reads `Last-Event-ID` (header first, then the `lastEventId` query parameter) and returns the stream.
+It validates topics (`400` on missing or invalid), leaves out those over `maxTopics`, runs `authorize`, reads `Last-Event-ID` (header first, then the `lastEventId` query parameter) and returns the stream.
 
 ## Parameters
 

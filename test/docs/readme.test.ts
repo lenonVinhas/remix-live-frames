@@ -8,18 +8,18 @@ import { extractTsSnippets, findBrokenLinks } from '../../scripts/check-docs.mjs
 
 const packageRoot = join(import.meta.dirname, '../..')
 
-function normalizeForReadme(source: string): string {
-  return source.replace("'../../src/server/index.ts'", "'remix-live-frames/server'").trim()
-}
-
 describe('docs/readme', () => {
-  it('embeds the tested quickstart server snippet verbatim', () => {
+  // `scripts/install-test.mjs` runs them; this keeps the markers from being lost.
+  it('marks the tutorial files the install check copies', () => {
     let readme = readFileSync(join(packageRoot, 'README.md'), 'utf8')
-    let source = readFileSync(join(packageRoot, 'examples/quickstart/app.ts'), 'utf8')
-    assert.ok(
-      readme.includes(normalizeForReadme(source)),
-      'README.md quickstart must match examples/quickstart/app.ts (import path rewritten to remix-live-frames/server)',
-    )
+    let files = Array.from(readme.matchAll(/<!-- app-(?:file|edit): (\S+) -->/g), (match) => match[1])
+    assert.deepEqual(files, [
+      'app/assets.ts',
+      'app/live.ts',
+      'app/routes.ts',
+      'app/actions/controller.tsx',
+      'app/actions/public/messages.tsx',
+    ])
   })
 
   it('links every documented entrypoint to an existing docs index with zero broken links', () => {
@@ -34,6 +34,7 @@ describe('docs/readme', () => {
       join(packageRoot, 'README.md'),
       join(packageRoot, 'docs/testing.md'),
     ])
-    assert.equal(snippets.length, 3)
+    assert.ok(snippets.every((snippet) => !snippet.code.includes('../assets.ts')))
+    assert.equal(snippets.length, 1)
   })
 })
