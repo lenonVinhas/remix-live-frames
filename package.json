@@ -1,7 +1,8 @@
 {
   "name": "remix-live-frames",
-  "version": "0.1.0",
-  "description": "Lightweight Web-Standards SSE real-time HTML patching for Remix 3 <Frame> regions",
+  "version": "0.1.1",
+  "description": "Real-time HTML fragment updates for Remix 3 <Frame> regions over Server-Sent Events (SSE)",
+  "author": "Lenon Vinhas <lenondev@gmail.com>",
   "license": "MIT",
   "homepage": "https://github.com/lenonVinhas/remix-live-frames#readme",
   "repository": {
@@ -16,9 +17,12 @@
   "keywords": [
     "remix",
     "remix-3",
+    "remix3",
     "sse",
     "server-sent-events",
     "live-frames",
+    "frames",
+    "real-time",
     "streaming",
     "html",
     "web-standards",
