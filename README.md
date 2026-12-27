@@ -1,8 +1,8 @@
 # remix-live-frames
 
 [![npm version](https://img.shields.io/npm/v/remix-live-frames)](https://www.npmjs.com/package/remix-live-frames)
-[![npm downloads](https://img.shields.io/npm/dm/remix-live-frames)](https://www.npmjs.com/package/remix-live-frames)
 [![CI](https://github.com/lenonVinhas/remix-live-frames/actions/workflows/ci.yml/badge.svg)](https://github.com/lenonVinhas/remix-live-frames/actions/workflows/ci.yml)
+[![Remix](https://img.shields.io/badge/Remix-%5E3.4.0-black)](https://remix.run)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
 Real-time HTML fragment updates for [Remix 3](https://remix.run) `<Frame>` regions over Server-Sent Events (SSE). Publish an HTML fragment from the server and it lands in the target DOM region in every connected browser — with no polling, no WebSocket server, and zero heavy runtime dependencies.
