@@ -234,9 +234,8 @@ describe('1C network and lifecycle', () => {
   // Limit: browsers allow six HTTP/1.1 connections per origin, and each tab holds one.
   it('26 HTTP/1.1: a seventh tab cannot load while six hold streams', async (t) => {
     let { server, page, subscribed } = await open(t, 'durable', 'durable')
-    // One context, so the tabs share the browser's connection pool.
-    await page.goto('about:blank')
-    await subscribed(0)
+    // The six tabs share one context, and so one connection pool. The first page has a pool of its own and
+    // stays where it is, as one more subscriber: waiting for it to be gone failed on a busy CI runner.
     let context = await page.context().browser()!.newContext()
     t.after(() => context.close())
     let tabs = []
@@ -244,7 +243,7 @@ describe('1C network and lifecycle', () => {
       let tab = await context.newPage()
       await tab.goto(`${server.baseUrl}/s/durable`)
       tabs.push(tab)
-      await subscribed(n)
+      await subscribed(n + 1)
     }
     let seventh = await context.newPage()
     await assert.rejects(() => seventh.goto(`${server.baseUrl}/s/durable`, { timeout: 2500 }))
