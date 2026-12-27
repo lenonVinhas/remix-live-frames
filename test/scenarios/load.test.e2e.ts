@@ -6,6 +6,7 @@ import { createTestServer } from 'remix/node-fetch-server/test'
 import { describe, it } from 'remix/test'
 
 import { createScenarioApp } from './app.tsx'
+import { eventually } from '../helpers/eventually.ts'
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -45,7 +46,7 @@ describe('1D server limits and load', () => {
     let topics = Array.from({ length: 33 }, (_, n) => `t${n}`)
     let stream = await connect(baseUrl, topics)
     assert.equal(stream.status, 200)
-    await t.waitFor(() => assert.equal(app.pubSub.getSubscriberCount!(), 32))
+    await eventually(t, () => assert.equal(app.pubSub.getSubscriberCount!(), 32))
     assert.equal(app.pubSub.getSubscriberCount!('t32'), 0)
     stream.close()
   })
@@ -64,11 +65,11 @@ describe('1D server limits and load', () => {
   it('35 500 connections all receive and all are released', async (t) => {
     let { app, baseUrl } = await start(t)
     let clients = await Promise.all(Array.from({ length: 500 }, () => connect(baseUrl, ['load'])))
-    await t.waitFor(() => assert.equal(app.pubSub.getSubscriberCount!('load'), 500))
+    await eventually(t, () => assert.equal(app.pubSub.getSubscriberCount!('load'), 500))
     await app.broker.publishUnsafeHtml('load', 'load', 'hello-all')
-    await t.waitFor(() => assert.equal(clients.filter((c) => c.received.includes('hello-all')).length, 500))
+    await eventually(t, () => assert.equal(clients.filter((c) => c.received.includes('hello-all')).length, 500))
     for (let client of clients) client.close()
-    await t.waitFor(() => assert.equal(app.pubSub.getSubscriberCount!(), 0))
+    await eventually(t, () => assert.equal(app.pubSub.getSubscriberCount!(), 0))
   })
 
   it('36 memory does not grow with the number of messages or connections', async (t) => {
@@ -82,7 +83,7 @@ describe('1D server limits and load', () => {
         if (n % 20 === 0) await sleep(1)
       }
       for (let client of clients) client.close()
-      await t.waitFor(() => assert.equal(app.pubSub.getSubscriberCount!(), 0))
+      await eventually(t, () => assert.equal(app.pubSub.getSubscriberCount!(), 0))
       await sleep(100)
       gc()
       return process.memoryUsage().heapUsed / 1e6

@@ -4,6 +4,7 @@ import * as assert from 'remix/assert'
 import { describe, it } from 'remix/test'
 
 import { createScenarioApp } from './app.tsx'
+import { eventually } from '../helpers/eventually.ts'
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -36,7 +37,7 @@ describe('many tabs over HTTP/1.1', () => {
       if (n > 0) pages.push(page)
       await page.goto(`${server.baseUrl}/s/durable`, { timeout: 20_000 })
       await page.locator('[data-ready]').waitFor({ state: 'attached' })
-      await t.waitFor(() => assert.ok(app.pubSub.getSubscriberCount!('durable') >= 1))
+      await eventually(t, () => assert.ok(app.pubSub.getSubscriberCount!('durable') >= 1))
       await sleep(200)
       if (n < 7) await visibility(page, 'hidden')
       if (n < 7) await sleep(5_300)
@@ -46,6 +47,6 @@ describe('many tabs over HTTP/1.1', () => {
     app.state.durable.push('while-hidden')
     await app.broker.publishUnsafeHtml('durable', 'durable', '<li>while-hidden</li>', { mode: 'append' })
     await visibility(first, 'visible')
-    await t.waitFor(async () => assert.deepEqual(await items(first), ['while-hidden']))
+    await eventually(t, async () => assert.deepEqual(await items(first), ['while-hidden']))
   })
 })

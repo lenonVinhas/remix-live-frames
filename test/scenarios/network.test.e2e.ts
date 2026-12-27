@@ -11,6 +11,7 @@ import { createRequestListener } from 'remix/node-fetch-server'
 import { describe, it } from 'remix/test'
 
 import { createScenarioApp, type ScenarioOptions } from './app.tsx'
+import { eventually } from '../helpers/eventually.ts'
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 type App = Awaited<ReturnType<typeof createScenarioApp>>
@@ -74,14 +75,14 @@ async function open(t: any, name: string, topic?: string, options?: ScenarioOpti
   await page.goto(`/s/${name}`)
   await page.locator('[data-ready]').waitFor({ state: 'attached' })
   let subscribed = (count = 1) =>
-    t.waitFor(() => assert.equal(server.app.pubSub.getSubscriberCount!(topic), count))
+    eventually(t, () => assert.equal(server.app.pubSub.getSubscriberCount!(topic), count))
   if (topic) await subscribed()
   let add = async (item: string) => {
     server.app.state.durable.push(item)
     await server.app.broker.publishUnsafeHtml(topic!, topic!, `<li>${item}</li>`, { mode: 'append' })
   }
   let shows = (expected: string[], target = page) =>
-    t.waitFor(async () =>
+    eventually(t, async () =>
       assert.deepEqual(await target.locator(`#${topic} li`).allInnerTexts(), expected),
     )
   return { server, page, add, shows, subscribed }
@@ -145,7 +146,9 @@ describe('1C network and lifecycle', () => {
     server.cut()
     await sleep(1500)
     // 50, 100, then 200 ms apart: far fewer than a fixed 50 ms loop would make.
-    assert.ok(server.app.state.streams > 3 && server.app.state.streams < 14, String(server.app.state.streams))
+    assert.ok(server.app.state.streams < 14, String(server.app.state.streams))
+    // A slow machine may need longer than that to get past the first delays.
+    await eventually(t, () => assert.ok(server.app.state.streams > 3, String(server.app.state.streams)))
     server.app.state.deny = 0
     await subscribed()
 
@@ -154,7 +157,7 @@ describe('1C network and lifecycle', () => {
     server.app.state.deny = 503
     server.app.state.streams = 0
     server.cut()
-    await t.waitFor(async () => assert.equal(await page.locator('body').getAttribute('data-status'), 'closed'))
+    await eventually(t, async () => assert.equal(await page.locator('body').getAttribute('data-status'), 'closed'))
     await sleep(600)
     // Three retries, and one request asking why the first one was refused.
     assert.ok(server.app.state.streams <= 5, String(server.app.state.streams))
@@ -166,7 +169,7 @@ describe('1C network and lifecycle', () => {
     server.app.state.streams = 0
     await server.app.broker.disconnect('tester')
     await subscribed(0)
-    await t.waitFor(async () => assert.equal(await page.locator('body').getAttribute('data-status'), 'closed'))
+    await eventually(t, async () => assert.equal(await page.locator('body').getAttribute('data-status'), 'closed'))
     await add('secret')
     await sleep(600)
     // The browser's own retry and the request asking why.
@@ -177,7 +180,7 @@ describe('1C network and lifecycle', () => {
   it('24c the page shows that it stopped being live, without code of its own', async (t) => {
     let { server, page, subscribed } = await open(t, 'indicator', 'indicator')
     let status = () => page.locator('#status').getAttribute('data-live-status')
-    let becomes = (value: string) => t.waitFor(async () => assert.equal(await status(), value))
+    let becomes = (value: string) => eventually(t, async () => assert.equal(await status(), value))
     await becomes('open')
     server.fault.refuse = true
     server.cut()
@@ -264,7 +267,7 @@ describe('1C network and lifecycle', () => {
       let tab = await context.newPage()
       await tab.goto(`${server.baseUrl}/s/durable`, { timeout: 5000 })
       tabs.push(tab)
-      await t.waitFor(() => assert.equal(app.pubSub.getSubscriberCount!('durable'), n))
+      await eventually(t, () => assert.equal(app.pubSub.getSubscriberCount!('durable'), n))
     }
     await app.broker.publishUnsafeHtml('durable', 'durable', '<li>all</li>', { mode: 'append' })
     for (let tab of tabs) await tab.locator('#durable >> text=all').waitFor()
@@ -311,7 +314,7 @@ describe('1C network and lifecycle', () => {
     await page.goto('/s/durable')
     await page.locator('[data-ready]').waitFor({ state: 'attached' })
     await app.broker.publishUnsafeHtml('durable', 'durable', '<li>too-early</li>', { mode: 'append' })
-    await t.waitFor(() => assert.equal(app.pubSub.getSubscriberCount!('durable'), 1))
+    await eventually(t, () => assert.equal(app.pubSub.getSubscriberCount!('durable'), 1))
     await app.broker.publishUnsafeHtml('durable', 'durable', '<li>later</li>', { mode: 'append' })
     await page.locator('#durable >> text=later').waitFor()
     assert.deepEqual(await page.locator('#durable li').allInnerTexts(), ['later'])

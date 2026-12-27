@@ -3,6 +3,7 @@ import { createTestServer } from 'remix/node-fetch-server/test'
 import { describe, it } from 'remix/test'
 
 import { createScenarioApp } from './app.tsx'
+import { eventually } from '../helpers/eventually.ts'
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -18,12 +19,12 @@ async function open(t: any, name: string, topics: string[]) {
   })
   await page.goto(`/s/${name}`)
   for (let topic of topics) {
-    await t.waitFor(() => assert.equal(app.pubSub.getSubscriberCount!(topic), 1))
+    await eventually(t, () => assert.equal(app.pubSub.getSubscriberCount!(topic), 1))
   }
   let send = (topic: string, html: string, mode: 'append' | 'replace' = 'replace', target = topic) =>
     app.broker.publishUnsafeHtml(topic, target, html, { mode })
   let text = (selector: string, expected: string) =>
-    t.waitFor(async () => assert.equal(await page.locator(selector).innerText(), expected))
+    eventually(t, async () => assert.equal(await page.locator(selector).innerText(), expected))
   return { app, page, send, text }
 }
 
@@ -62,7 +63,7 @@ describe('1D order, volume and limits', () => {
       await send('user', `<li>a${n}</li>`, 'append', 'notices')
       await send('orders', `<tr><td>b${n}</td></tr>`, 'append', 'rows')
     }
-    await t.waitFor(async () => assert.deepEqual(await page.evaluate(() => (window as any).__log), expected))
+    await eventually(t, async () => assert.deepEqual(await page.evaluate(() => (window as any).__log), expected))
   })
 
   it('34 a message over 1 MiB and the ones right after it arrive', async (t) => {
@@ -90,7 +91,7 @@ describe('1D order, volume and limits', () => {
     // Needs the Chrome DevTools Protocol.
     if (page.context().browser()!.browserType().name() !== 'chromium') return
     let cdp = await page.context().newCDPSession(page)
-    await t.waitFor(async () => {
+    await eventually(t, async () => {
       await cdp.send('HeapProfiler.collectGarbage')
       assert.equal(await page.evaluate(() => (window as any).__ref.deref() === undefined), true)
     })

@@ -3,6 +3,7 @@ import { createTestServer } from 'remix/node-fetch-server/test'
 import { describe, it } from 'remix/test'
 
 import { createScenarioApp } from './app.tsx'
+import { eventually } from '../helpers/eventually.ts'
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -20,14 +21,14 @@ async function open(t: any, name: string, topics: string[]) {
   page.on('pageerror', (error: Error) => errors.push(error.message))
   await page.goto(`/s/${name}`)
   let subscribed = (topic: string, count = 1) =>
-    t.waitFor(() => assert.equal(app.pubSub.getSubscriberCount!(topic), count))
+    eventually(t, () => assert.equal(app.pubSub.getSubscriberCount!(topic), count))
   for (let topic of topics) await subscribed(topic)
 
   let send = (topic: string, html: string, mode: 'append' | 'prepend' | 'replace' = 'replace', target = topic) =>
     app.broker.publishUnsafeHtml(topic, target, html, { mode })
   /** Waits until the texts of `selector` equal `expected`. */
   let shows = (selector: string, expected: string[]) =>
-    t.waitFor(async () => assert.deepEqual(await page.locator(selector).allInnerTexts(), expected))
+    eventually(t, async () => assert.deepEqual(await page.locator(selector).allInnerTexts(), expected))
   return { app, page, server, errors, subscribed, send, shows }
 }
 
@@ -44,10 +45,10 @@ describe('1A common uses', () => {
       },
     })
     await page.goto('/s/resumed')
-    await t.waitFor(() => assert.ok(app.state.streams > 0))
+    await eventually(t, () => assert.ok(app.state.streams > 0))
     assert.equal(app.pubSub.getSubscriberCount!('resumed'), 0)
     await app.broker.publishUnsafeHtml('resumed', 'resumed', '<li>meanwhile</li>', { mode: 'append' })
-    await t.waitFor(async () => assert.deepEqual(await page.locator('#resumed li').allInnerTexts(), ['meanwhile']))
+    await eventually(t, async () => assert.deepEqual(await page.locator('#resumed li').allInnerTexts(), ['meanwhile']))
   })
 
   it('01 chat: a message sent from one tab reaches both', async (t) => {
@@ -59,7 +60,7 @@ describe('1A common uses', () => {
     await page.locator('#text').fill('<b>hi</b>')
     await page.locator('#send').click()
     await shows('#log li', ['<b>hi</b>'])
-    await t.waitFor(async () => assert.deepEqual(await other.locator('#log li').allInnerTexts(), ['<b>hi</b>']))
+    await eventually(t, async () => assert.deepEqual(await other.locator('#log li').allInnerTexts(), ['<b>hi</b>']))
     assert.equal(await page.locator('#log b').count(), 0)
     assert.deepEqual(errors, [])
   })
@@ -106,14 +107,14 @@ describe('1A common uses', () => {
   it('07 progress: a job updates a bar until done', async (t) => {
     let { page, send } = await open(t, 'widgets', ['job'])
     for (let n = 0; n <= 100; n += 5) await send('job', `<progress max="100" value="${n}"></progress>`, 'replace', 'progress')
-    await t.waitFor(async () => assert.equal(await page.locator('#progress progress').getAttribute('value'), '100'))
+    await eventually(t, async () => assert.equal(await page.locator('#progress progress').getAttribute('value'), '100'))
     assert.equal(await page.locator('#progress progress').count(), 1)
   })
 
   it('08 order status: markup and attributes are replaced', async (t) => {
     let { page, send } = await open(t, 'widgets', ['order'])
     await send('order', '<strong class="paid" data-id="9">paid</strong>', 'replace', 'status')
-    await t.waitFor(async () => assert.equal(await page.locator('#status strong.paid[data-id="9"]').count(), 1))
+    await eventually(t, async () => assert.equal(await page.locator('#status strong.paid[data-id="9"]').count(), 1))
   })
 
   it('09 presence: the list follows people joining and leaving', async (t) => {
@@ -129,7 +130,7 @@ describe('1A common uses', () => {
   it('10 a server-rendered component with css() keeps its style', async (t) => {
     let { app, page, send } = await open(t, 'widgets', ['styled'])
     await send('styled', await app.styledFragment(), 'append')
-    await t.waitFor(async () =>
+    await eventually(t, async () =>
       assert.equal(
         await page.locator('#styled li').evaluate((el: Element) => getComputedStyle(el).color),
         'rgb(1, 2, 3)',
@@ -216,7 +217,7 @@ describe('1B composing with Remix', () => {
   it('18b a component published as rendered content works, also one the page never loaded', async (t) => {
     let { app, page, subscribed, errors } = await open(t, 'components', ['slot', 'plain'])
     let render = async () => (await app.router.fetch('https://example.com/f/late')).text()
-    let becomes = (text: string) => t.waitFor(async () => assert.equal(await page.locator('#late').innerText(), text))
+    let becomes = (text: string) => eventually(t, async () => assert.equal(await page.locator('#late').innerText(), text))
     await subscribed('slot')
 
     await app.broker.publishRendered('slot', 'slot', await render())
@@ -256,10 +257,10 @@ describe('1B composing with Remix', () => {
       },
     })
     await page.goto('/s/components')
-    await t.waitFor(() => assert.equal(app.pubSub.getSubscriberCount!('slot'), 1))
+    await eventually(t, () => assert.equal(app.pubSub.getSubscriberCount!('slot'), 1))
     await app.broker.publishRendered('slot', 'slot', await (await app.router.fetch('https://example.com/f/late')).text())
     await page.locator('#late').click()
-    await t.waitFor(async () => assert.equal(await page.locator('#late').innerText(), 'first:1'))
+    await eventually(t, async () => assert.equal(await page.locator('#late').innerText(), 'first:1'))
   })
 
   it('19 connectLiveFrame replaces a named frame again and again', async (t) => {
