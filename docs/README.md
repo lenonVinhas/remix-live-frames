@@ -9,6 +9,7 @@ Reference guides, protocol specifications, security guarantees, and runnable exa
 | [Protocol](./protocol.md) | Available |
 | [Resilience](./resilience.md) | Available |
 | [Security](./security.md) | Available |
+| [Going to production](./production.md) | Available |
 | [PubSub adapters](./pubsub-adapters.md) | Available |
 | [Testing](./testing.md) | Available |
 | [Troubleshooting](./troubleshooting.md) | Available |

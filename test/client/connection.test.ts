@@ -92,6 +92,7 @@ describe('client/connection (multiplexing, backoff, Last-Event-ID, cleanup)', ()
     let created: FakeEventSource[] = []
     let client = createLiveFrameClient({
       endpointUrl: 'https://example.com/_live/frames',
+      sanitizeHtml: (html) => html,
       eventSourceFactory: (url, init) => {
         let es = new FakeEventSource(url, init)
         created.push(es)
@@ -111,7 +112,7 @@ describe('client/connection (multiplexing, backoff, Last-Event-ID, cleanup)', ()
 
     assert.equal(created.length, 1)
     let url = new URL(created[0]!.url)
-    assert.deepEqual(url.searchParams.getAll('topic'), ['alerts', 'metrics', 'orders'])
+    assert.deepEqual(url.searchParams.getAll('topic'), ['metrics', 'orders', 'alerts'])
 
     created[0]!.emitOpen()
     assert.equal(client.status, 'open')
@@ -216,7 +217,7 @@ describe('client/connection (multiplexing, backoff, Last-Event-ID, cleanup)', ()
     assert.equal(created.length, 3)
   })
 
-  it('triggers frame.reload() and onResync on live-frame:resync events', async () => {
+  it('calls onResync, or else reloads the frame, on live-frame:resync events', async () => {
     let created: FakeEventSource[] = []
     let client = createLiveFrameClient({
       endpointUrl: 'https://example.com/_live/frames',
@@ -250,7 +251,8 @@ describe('client/connection (multiplexing, backoff, Last-Event-ID, cleanup)', ()
     )
     await flushMicrotasks()
 
-    assert.equal(f1.reloads, 1)
+    // onResync replaces the automatic reload.
+    assert.equal(f1.reloads, 0)
     assert.equal(resyncCount, 1)
     assert.equal(f2.reloads, 0)
 

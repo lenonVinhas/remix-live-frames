@@ -1,6 +1,6 @@
 {
   "$schema": "https://typedoc.org/schema.json",
-  "entryPoints": ["src/shared/index.ts", "src/server/index.ts", "src/client/index.ts"],
+  "entryPoints": ["src/shared/index.ts", "src/server/index.ts", "src/client/index.ts", "src/testing/index.ts"],
   "entryPointStrategy": "resolve",
   "tsconfig": "tsconfig.build.json",
   "plugin": ["typedoc-plugin-markdown"],

@@ -16,4 +16,5 @@ Every export below needs TSDoc (phase 2) and a mention in a guide or the API ref
 | --- | --- |
 | `remix-live-frames/shared` | `computeReconnectDelay`, protocol constants and validators, `parseEventId`, patch/resync payload helpers, types |
 | `remix-live-frames/server` | `createLiveFrameBroker`, `createMemoryPubSub`, `createSseStream`, `formatSseEvent`, `formatSseComment`, `liveFramesMiddleware`, `createLiveFramesHandler`, `LiveFramesKey`, types |
+| `remix-live-frames/testing` | `pubSubContract`, types |
 | `remix-live-frames/client` | `createLiveFrameClient`, `liveFrame`, `LiveFrameProvider`, `connectLiveFrame`, `applyFramePatch`, `sanitizeFragmentHtml`, types |

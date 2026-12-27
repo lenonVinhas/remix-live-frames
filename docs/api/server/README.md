@@ -1,5 +1,9 @@
 # server
 
+## Classes
+
+- [LiveFrameLimitError](classes/LiveFrameLimitError.md)
+
 ## Interfaces
 
 - [CreateSseStreamOptions](interfaces/CreateSseStreamOptions.md)
@@ -15,6 +19,8 @@
 
 ## Type Aliases
 
+- [LiveFrameBrokerEvent](type-aliases/LiveFrameBrokerEvent.md)
+- [LiveFrameDisconnectReason](type-aliases/LiveFrameDisconnectReason.md)
 - [ReplayResult](type-aliases/ReplayResult.md)
 
 ## Variables

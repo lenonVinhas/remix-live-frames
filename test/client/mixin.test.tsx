@@ -81,7 +81,7 @@ describe('client/mixin & LiveFrameProvider & connectLiveFrame', () => {
     assert.equal(renderFn(), child)
   })
 
-  it('liveFrame() resolves client from context, handles insert/remove, targetFrame, and re-subscribes on client or callback changes', () => {
+  it('liveFrame() resolves client from context, handles insert/remove, and re-subscribes on client or callback changes', () => {
     let spy1 = createSpyClient()
     let spy2 = createSpyClient()
     let fakeFrame = { src: '/frame' } as unknown as FrameHandle
@@ -110,7 +110,6 @@ describe('client/mixin & LiveFrameProvider & connectLiveFrame', () => {
     let descriptor = liveFrame({
       topic: 'chat',
       target: 'list',
-      targetFrame: 'self',
       onPatch: onPatch1,
       onResync: onResync1,
     })
@@ -124,22 +123,23 @@ describe('client/mixin & LiveFrameProvider & connectLiveFrame', () => {
     handleTarget.dispatchEvent(insertEv)
     assert.equal(spy1.subs.length, 1)
     assert.equal(spy1.subs[0]?.element, fakeNode)
-    assert.equal(spy1.subs[0]?.frame, fakeFrame)
+    assert.equal(spy1.subs[0]?.frame, undefined)
+    assert.equal(spy1.subs[0]?.recoveryFrame, fakeFrame)
     assert.equal(spy1.subs[0]?.onPatch, onPatch1)
     assert.equal(spy1.subs[0]?.onResync, onResync1)
 
     // Re-render with identical options does not re-subscribe
-    runRender({ topic: 'chat', target: 'list', targetFrame: 'self', onPatch: onPatch1, onResync: onResync1 })
+    runRender({ topic: 'chat', target: 'list', onPatch: onPatch1, onResync: onResync1 })
     assert.equal(spy1.subs.length, 1)
 
     // Re-render with updated onPatch re-subscribes cleanly
-    runRender({ topic: 'chat', target: 'list', targetFrame: 'self', onPatch: onPatch2, onResync: onResync1 })
+    runRender({ topic: 'chat', target: 'list', onPatch: onPatch2, onResync: onResync1 })
     assert.equal(spy1.unsubCalls, 1)
     assert.equal(spy1.subs.length, 2)
     assert.equal(spy1.subs[1]?.onPatch, onPatch2)
 
     // Re-render with updated onResync re-subscribes cleanly
-    runRender({ topic: 'chat', target: 'list', targetFrame: 'self', onPatch: onPatch2, onResync: onResync2 })
+    runRender({ topic: 'chat', target: 'list', onPatch: onPatch2, onResync: onResync2 })
     assert.equal(spy1.unsubCalls, 2)
     assert.equal(spy1.subs.length, 3)
     assert.equal(spy1.subs[2]?.onResync, onResync2)
@@ -148,7 +148,7 @@ describe('client/mixin & LiveFrameProvider & connectLiveFrame', () => {
     runRender({ topic: 'chat', target: 'list', client: spy2.client, onPatch: onPatch2, onResync: onResync2 })
     assert.equal(spy1.unsubCalls, 3)
     assert.equal(spy2.subs.length, 1)
-    assert.equal(spy2.subs[0]?.frame, undefined)
+    assert.equal(spy2.subs[0]?.recoveryFrame, fakeFrame)
 
     // Missing client disconnects active subscription before throwing
     contextClient = undefined

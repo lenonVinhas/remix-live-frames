@@ -11,11 +11,12 @@ import {
   createMemoryPubSub,
   liveFramesMiddleware,
 } from '../../src/server/index.ts'
+import { afterHello } from '../helpers/stream.ts'
 
 describe('server/middleware & handler (remix/router integration)', () => {
   it('injects context.liveFrames and streams SSE responses via router.fetch()', async () => {
     let pubSub = createMemoryPubSub({ epoch: 'm1' })
-    let broker = createLiveFrameBroker({ pubSub, defaultRetryMs: 1_500, defaultHeartbeatMs: 0 })
+    let broker = createLiveFrameBroker({ pubSub, defaultRetryMs: 1_500, retryJitterRatio: 0, defaultHeartbeatMs: 0 })
 
     let routes = route({
       live: get('/_live/frames'),
@@ -45,7 +46,7 @@ describe('server/middleware & handler (remix/router integration)', () => {
     assert.equal(sseResponse.headers.get('X-Accel-Buffering'), 'no')
     assert.ok(sseResponse.body)
 
-    let reader = sseResponse.body.getReader()
+    let reader = afterHello(sseResponse.body)
     let decoder = new TextDecoder()
 
     let retryChunk = decoder.decode((await reader.read()).value)
@@ -92,9 +93,22 @@ describe('server/middleware & handler (remix/router integration)', () => {
     let rMissing = await router.fetch('https://example.com/_live/frames')
     assert.equal(rMissing.status, 400)
 
-    // Too many topics -> 400
-    let rTooMany = await router.fetch('https://example.com/_live/frames?topic=a&topic=b&topic=c')
-    assert.equal(rTooMany.status, 400)
+    // Too many topics: the ones within the limit are served and the rest are named
+    let acMany = new AbortController()
+    let rTooMany = await router.fetch(
+      new Request('https://example.com/_live/frames?topic=c&topic=a&topic=b&topic=admin', {
+        signal: acMany.signal,
+      }),
+    )
+    // `admin` is past the limit, so it is neither authorized nor served.
+    assert.equal(rTooMany.status, 200)
+    let manyReader = afterHello(rTooMany.body!)
+    assert.equal(
+      new TextDecoder().decode((await manyReader.read()).value),
+      'event: live-frame:rejected\ndata: {"topics":["b","admin"],"reason":"too_many_topics","limit":2}\n\n',
+    )
+    assert.equal(pubSub.getSubscriberCount?.(), 2)
+    acMany.abort()
 
     // Unauthorized -> 403
     let rForbidden = await router.fetch('https://example.com/_live/frames?topic=admin')
@@ -115,7 +129,7 @@ describe('server/middleware & handler (remix/router integration)', () => {
       }),
     )
     assert.equal(rReplay.status, 200)
-    let reader = rReplay.body!.getReader()
+    let reader = afterHello(rReplay.body!)
     let text = new TextDecoder().decode((await reader.read()).value)
     assert.ok(text.includes(`id: ${p2.id}`))
     assert.ok(text.includes('<li>2</li>'))
@@ -132,7 +146,7 @@ describe('server/middleware & handler (remix/router integration)', () => {
       }),
     )
     assert.equal(rHeader.status, 200)
-    let headerReader = rHeader.body!.getReader()
+    let headerReader = afterHello(rHeader.body!)
     let headerText = new TextDecoder().decode((await headerReader.read()).value)
     assert.ok(headerText.includes(`id: ${p2.id}`))
     assert.ok(headerText.includes('<li>2</li>'))
@@ -143,8 +157,13 @@ describe('server/middleware & handler (remix/router integration)', () => {
     let routerNan = createRouter({ middleware: [liveFramesMiddleware(broker)] })
     routerNan.get('/_live/nan', createLiveFramesHandler(undefined, { maxTopics: Number.NaN }))
     let manyTopics = Array.from({ length: 33 }, (_, i) => `topic=t${i}`).join('&')
-    let rNan = await routerNan.fetch(`https://example.com/_live/nan?${manyTopics}`)
-    assert.equal(rNan.status, 400)
+    let acNan = new AbortController()
+    let rNan = await routerNan.fetch(
+      new Request(`https://example.com/_live/nan?${manyTopics}`, { signal: acNan.signal }),
+    )
+    let nanReader = afterHello(rNan.body!)
+    assert.ok(new TextDecoder().decode((await nanReader.read()).value).includes('"limit":32'))
+    acNan.abort()
 
     // Duplicate topics whose unique count fits within maxTopics are allowed
     let acDup = new AbortController()
@@ -155,10 +174,10 @@ describe('server/middleware & handler (remix/router integration)', () => {
     )
     assert.equal(rDup.status, 200)
     acDup.abort()
-    await rDup.body!.getReader().read()
+    await afterHello(rDup.body!).read()
 
     // Flood of invalid topics past raw limit is rejected with exact rawLimit message before validateTopic
-    let flood = Array.from({ length: 65 }, () => 'topic=').join('&')
+    let flood = Array.from({ length: 1025 }, () => 'topic=').join('&')
     let rFlood = await router.fetch(`https://example.com/_live/frames?${flood}`)
     assert.equal(rFlood.status, 400)
     assert.equal(await rFlood.text(), 'Too many topic parameters in request')
@@ -172,7 +191,7 @@ describe('server/middleware & handler (remix/router integration)', () => {
       }),
     )
     assert.equal(rBlankHeader.status, 200)
-    let blankReader = rBlankHeader.body!.getReader()
+    let blankReader = afterHello(rBlankHeader.body!)
     let blankText = new TextDecoder().decode((await blankReader.read()).value)
     assert.ok(blankText.includes(`id: ${p2.id}`))
     acBlankHeader.abort()

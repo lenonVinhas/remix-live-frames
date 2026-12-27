@@ -11,6 +11,7 @@ import { routes } from '../routes.ts'
 function useLiveClient(handle: Handle<any>, retryMs = 60) {
   let client = createLiveFrameClient({
     endpointUrl: routes.liveStream.href(),
+    recoveryJitterMs: 0,
     backoff: {
       baseDelayMs: retryMs,
       maxDelayMs: retryMs,
@@ -56,7 +57,7 @@ export const ResyncStatusPanel = clientEntry(
           </p>
           <ul
             id="status-events"
-            mix={liveFrame({ topic: 'status', target: 'status-frame', targetFrame: 'self' })}
+            mix={liveFrame({ topic: 'status', target: 'status-frame' })}
           ></ul>
         </section>
       </LiveFrameProvider>
@@ -97,3 +98,20 @@ export const ToggleLivePanel = clientEntry(
     )
   },
 )
+
+export const DocList = clientEntry(import.meta.url, function DocList(handle: Handle<{ items: string[] }>) {
+  let client = useLiveClient(handle)
+
+  return () => (
+    <section data-hydrated="doc">
+      <button id="reload" type="button" mix={on('click', () => void handle.frame.reload())}>
+        reload
+      </button>
+      <ul id="doc" mix={liveFrame({ client, topic: 'doc', target: 'doc' })}>
+        {handle.props.items.map((item) => <li key={item}>{item}</li>)}
+      </ul>
+      <svg id="chart" width="20" height="20" mix={liveFrame({ client, topic: 'doc', target: 'chart' }) as any}></svg>
+      <div id="markup" mix={liveFrame({ client, topic: 'doc', target: 'markup' })}></div>
+    </section>
+  )
+})

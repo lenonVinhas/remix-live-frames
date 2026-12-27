@@ -28,6 +28,7 @@ describe('examples/chat (multi-topic + authorize)', () => {
     let reader = sse.body!.getReader()
     let decoder = new TextDecoder()
     await reader.read() // retry directive
+    await reader.read() // protocol greeting
 
     let generalBody = new FormData()
     generalBody.set('author', 'Ana')

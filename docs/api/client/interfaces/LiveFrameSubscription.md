@@ -16,7 +16,7 @@ Host element for `append`, `prepend` and element-level `replace`.
 
 > `readonly` `optional` **frame?**: `FrameHandle`
 
-Frame handle for `replace` and for reload on resync.
+Frame handle for `replace`, and reloaded on resync.
 
 ***
 
@@ -42,7 +42,7 @@ Called after a patch is applied.
 
 > `readonly` `optional` **onResync?**: (`payload`) => `void` \| `Promise`\<`void`\>
 
-Called when the server requests a resync.
+Called when the server requests a resync. Giving it replaces the automatic reload of `frame` or `recoveryFrame`.
 
 #### Parameters
 
@@ -53,6 +53,14 @@ Called when the server requests a resync.
 #### Returns
 
 `void` \| `Promise`\<`void`\>
+
+***
+
+### recoveryFrame?
+
+> `readonly` `optional` **recoveryFrame?**: `FrameHandle`
+
+Frame reloaded on resync for a region whose patches apply to `element`.
 
 ***
 

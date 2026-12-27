@@ -4,11 +4,27 @@ Options for [createSseStream](../functions/createSseStream.md).
 
 ## Properties
 
+### heartbeatEvent?
+
+> `readonly` `optional` **heartbeatEvent?**: `string`
+
+Sends each heartbeat as an event of this name, which page code can see, instead of as a comment.
+
+***
+
 ### heartbeatIntervalMs?
 
 > `readonly` `optional` **heartbeatIntervalMs?**: `number` \| `null`
 
 Interval between `: heartbeat <timestamp>` comments. `null`, `undefined` or `0` disables heartbeats.
+
+***
+
+### maxBufferedBytes?
+
+> `readonly` `optional` **maxBufferedBytes?**: `number` \| `null`
+
+Bytes a consumer may leave unread before the stream is errored and cleaned up. Default `1048576`; `null` removes the limit.
 
 ***
 
@@ -55,3 +71,11 @@ Initial `retry:` directive in milliseconds. `null` or `undefined` omits it.
 > `readonly` `optional` **signal?**: `AbortSignal`
 
 Aborting this signal closes the stream and runs cleanup. Pass `request.signal`.
+
+***
+
+### slowConsumerGraceMs?
+
+> `readonly` `optional` **slowConsumerGraceMs?**: `number`
+
+Time a consumer that is over `maxBufferedBytes` has to read what was queued then, so that a burst does not count as slowness. Default `5000`.

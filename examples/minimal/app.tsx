@@ -70,7 +70,6 @@ export function createMinimalApp(options: MinimalAppOptions = {}) {
   })
   let broker = createLiveFrameBroker({
     pubSub,
-    defaultHeartbeatMs: 15_000,
     defaultRetryMs: options.retryMs ?? 3_000,
   })
   let { assetServer, entryFile } = resolveAssetConfig()

@@ -26,6 +26,24 @@ readonly `string`[]
 
 ***
 
+### connectionKey?
+
+> `readonly` `optional` **connectionKey?**: (`context`) => `string` \| `Promise`\<`string` \| `undefined`\> \| `undefined`
+
+Who the request is from, usually a user ID from the session. Enables per-key limits and `broker.disconnect()`.
+
+#### Parameters
+
+##### context
+
+`RequestContext`\<`any`, `any`\>
+
+#### Returns
+
+`string` \| `Promise`\<`string` \| `undefined`\> \| `undefined`
+
+***
+
 ### heartbeatIntervalMs?
 
 > `readonly` `optional` **heartbeatIntervalMs?**: `number` \| `null`
@@ -38,7 +56,7 @@ Overrides the broker heartbeat for this endpoint.
 
 > `readonly` `optional` **maxTopics?**: `number`
 
-Maximum distinct topics per connection. Default `32`.
+Most topics served per connection. The rest are left out and named in `live-frame:rejected`. Default `32`.
 
 ***
 

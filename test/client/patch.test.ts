@@ -5,73 +5,11 @@ import { describe, it } from 'remix/test'
 import { applyFramePatch, sanitizeFragmentHtml } from '../../src/client/index.ts'
 
 describe('client/patch & XSS sanitization', () => {
-  it('strips scripts, dangerous tags, inline event handlers, and javascript: URIs by default', () => {
-    let dirty = [
-      '<div class="card" data-rmx-key="1" onclick="alert(1)">',
-      '<p>Safe text</p>',
-      '<script>alert("xss")</script>',
-      '<iframe src="https://evil.test"></iframe>',
-      '<img src="x" onerror="alert(2)">',
-      '<a href="javascript:alert(3)">Bad</a>',
-      '<a href="data:text/html,<script>alert(4)</script>">BadData</a>',
-      '<a href="data:image/svg+xml,<svg onload=alert(5)>">BadSvg</a>',
-      '<a href="data:application/xhtml+xml,<html/>">BadXhtml</a>',
-      '<a href="data:text/xml,<x/>">BadTextXml</a>',
-      '<a href="data:application/xml,<x/>">BadAppXml</a>',
-      '<a href="data&colon;text&sol;html,x">BadEncodedData</a>',
-      '<a href="data:image/svg&plus;xml,<svg onload=alert(1)>">BadPlusSvg</a>',
-      '<a href="&#106;avascript:alert(6)">BadEntity</a>',
-      '<a href="&#x110000;https://safe.example">OutOfRangeHex</a>',
-      '<a href="&#1114112;https://safe.example">OutOfRangeDec</a>',
-      '<meta http-equiv="refresh" content="0;url=javascript:alert(1)">',
-      '<meta content=">" http-equiv="&#114;efresh">',
-      '<svg><animate attributeName="href" values="javascript:alert(1)"></animate><animatetransform /><animatemotion /><set /></svg>',
-      '<video poster="javascript:alert(1)"></video>',
-      '<blockquote cite="javascript:alert(1)"></blockquote>',
-      '<table background="javascript:alert(1)"></table>',
-      '<img srcset="https://ok.example/a.png 1x, javascript:alert(1) 2x">',
-      '<img srcset="https://ok.example/a.png 1x&#44; javascript:alert(1) 2x">',
-      '<img srcset="https://ok.example/a.png 1x&comma; data:text/html,xss 2x">',
-      '<img/onerror="alert(7)" src="x">',
-      '<a title="x"onclick="alert(9)"href="javascript:alert(10)">Glued</a>',
-      '<scr<script></script>ipt>alert(8)</script>',
-      '<a href="https://remix.run">Good</a>',
-      '</div>',
-    ].join('')
-
-    let clean = sanitizeFragmentHtml(dirty)
-
-    assert.equal(clean.includes('<script'), false)
-    assert.equal(clean.includes('<iframe'), false)
-    assert.equal(clean.includes('<meta'), false)
-    assert.equal(clean.includes('<animate'), false)
-    assert.equal(clean.includes('<animatetransform'), false)
-    assert.equal(clean.includes('<animatemotion'), false)
-    assert.equal(clean.includes('<set'), false)
-    assert.equal(clean.includes('onclick'), false)
-    assert.equal(clean.includes('onerror'), false)
-    assert.equal(clean.toLowerCase().includes('javascript:'), false)
-    assert.equal(clean.toLowerCase().includes('data:text/html'), false)
-    assert.equal(clean.toLowerCase().includes('data:image/svg+xml'), false)
-    assert.equal(clean.toLowerCase().includes('data:application/xhtml+xml'), false)
-    assert.equal(clean.toLowerCase().includes('data:text/xml'), false)
-    assert.equal(clean.toLowerCase().includes('data:application/xml'), false)
-    assert.equal(clean.includes('data&colon;'), false)
-    assert.equal(clean.includes('&plus;xml'), false)
-    assert.equal(clean.includes('&#106;avascript:'), false)
-    assert.equal(clean.includes('poster='), false)
-    assert.equal(clean.includes('cite='), false)
-    assert.equal(clean.includes('background='), false)
-    assert.equal(clean.includes('srcset='), false)
-    assert.equal(clean.includes('alert(8)'), false)
-    assert.ok(clean.includes('<p>Safe text</p>'))
-    assert.ok(clean.includes('data-rmx-key="1"'))
-    assert.ok(clean.includes('href="https://remix.run"'))
-  })
-
-  it('fails closed to empty string when nested tag reconstruction exceeds MAX_SANITIZE_PASSES', () => {
-    let deepNested = `${'<scr'.repeat(11)}<script></script>${'ipt>alert(1)</script>'.repeat(11)}`
-    assert.equal(sanitizeFragmentHtml(deepNested), '')
+  it('escapes everything when there is no DOM to parse with', () => {
+    assert.equal(
+      sanitizeFragmentHtml(`<img src=x onerror="alert('1')">&amp;`),
+      '&lt;img src=x onerror=&quot;alert(&#39;1&#39;)&quot;&gt;&amp;amp;',
+    )
   })
 
   it('exercises sanitizeWithDom() on nested <template>, disallowed tags, on* attrs, and dangerous URLs', () => {
@@ -190,7 +128,7 @@ describe('client/patch & XSS sanitization', () => {
 
     await applyFramePatch(
       { mode: 'replace', html: '<p>Hi</p><script>evil()</script>' },
-      { frame },
+      { frame, sanitizeHtml: (html) => html.replace('<script>evil()</script>', '') },
     )
 
     assert.equal(received.length, 1)
@@ -244,19 +182,21 @@ describe('client/patch & XSS sanitization', () => {
       },
     } as unknown as Element
 
-    await applyFramePatch({ mode: 'append', html: '<li>last</li>' }, { element: fakeElement })
+    // There is no DOM here, so the built-in sanitizer would escape the markup.
+    let sanitizeHtml = (html: string) => html
+    await applyFramePatch({ mode: 'append', html: '<li>last</li>' }, { element: fakeElement, sanitizeHtml })
     assert.deepEqual(
       children.map((c) => c.html),
       ['<li>initial</li>', '<li>last</li>'],
     )
 
-    await applyFramePatch({ mode: 'prepend', html: '<li>first</li>' }, { element: fakeElement })
+    await applyFramePatch({ mode: 'prepend', html: '<li>first</li>' }, { element: fakeElement, sanitizeHtml })
     assert.deepEqual(
       children.map((c) => c.html),
       ['<li>first</li>', '<li>initial</li>', '<li>last</li>'],
     )
 
-    await applyFramePatch({ mode: 'replace', html: '<li>only</li>' }, { element: fakeElement })
+    await applyFramePatch({ mode: 'replace', html: '<li>only</li>' }, { element: fakeElement, sanitizeHtml })
     assert.deepEqual(
       children.map((c) => c.html),
       ['<li>only</li>'],

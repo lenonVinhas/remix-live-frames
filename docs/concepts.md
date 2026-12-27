@@ -36,10 +36,38 @@ In Remix 3, `<Frame>` renders between HTML comment markers (`<!-- rmx:f:... -->`
 
 Choose the binding based on the mode you need:
 
-- **`mode: 'replace'`** — attach `mix={liveFrame({ topic, target, targetFrame: 'self' })}` inside a `<Frame>` or call [`connectLiveFrame`](./api/client/functions/connectLiveFrame.md) with a `FrameHandle`. Incoming HTML replaces the frame content, and `live-frame:resync` triggers `frame.reload()`.
-- **`mode: 'append'` or `'prepend'`** — attach `mix={liveFrame({ topic, target })}` directly to a concrete container element (`<ul>`, `<div>`, `<tbody>`). Leaving `targetFrame` as `'none'` (default) applies patches to the element. Requesting `append` or `prepend` with only a `FrameHandle` and no `element` throws an explicit error.
+- **`mode: 'replace'` on a whole frame** — subscribe from a component **outside** the `<Frame>`, with [`connectLiveFrame`](./api/client/functions/connectLiveFrame.md) and `handle.frames.get(name)`. Incoming HTML replaces the frame content, and `live-frame:resync` triggers `frame.reload()`. A `liveFrame()` mixin inside the frame receives only one `replace`, because the new content removes its element.
+- **`mode: 'append'` or `'prepend'`** — attach `mix={liveFrame({ topic, target })}` directly to a concrete container element (`<ul>`, `<div>`, `<tbody>`). Patches apply to the element. Requesting `append` or `prepend` with only a `FrameHandle` and no `element` throws an explicit error.
 
-You can still combine incremental `append`/`prepend` updates with frame-level resync by placing `mix={liveFrame({ topic, target, targetFrame: 'self' })}` on the container element inside the `<Frame>`: `append`/`prepend` mutate the container element, while `live-frame:resync` reloads the enclosing `<Frame>`.
+A region keeps its subscription through `replace`, because patches change what is inside the element. On `live-frame:resync` the client reloads the `<Frame>` around it. To replace a whole `<Frame>` instead, subscribe its handle from outside with `connectLiveFrame()`.
+
+## Interactive components
+
+A patch published with `publishHtml` or `publishUnsafeHtml` is static markup: the sanitizer removes the script that hydration needs. To send a `clientEntry` component that works, render it on the server and publish the result with `publishRendered`, into a `<Frame>`:
+
+```tsx
+import { connectLiveFrame } from 'remix-live-frames/client'
+import type { LiveFrameClient } from 'remix-live-frames/client'
+import type { FrameHandle } from 'remix/component'
+import type { LiveFrameBroker } from 'remix-live-frames/server'
+
+declare let broker: LiveFrameBroker
+declare let client: LiveFrameClient
+declare let frame: FrameHandle
+declare let renderCounter: () => Promise<Response>
+
+// Server: render as you would for the frame's own route, e.g. `context.render(<Counter />)`.
+await broker.publishRendered('counter', 'counter', await (await renderCounter()).text())
+
+// Browser, in a clientEntry outside the frame: `handle.frames.get('counter')`.
+connectLiveFrame({ client, topic: 'counter', target: 'counter', frame })
+```
+
+The component hydrates, also when the page had not loaded its code, and keeps its state when a later render only changes its props. This works under Trusted Types too.
+
+- **Only through a frame handle.** Remix hydrates what enters by a `<Frame>`. A `liveFrame()` region applies to an element, where the content stays inert and the client reports it.
+- **Never publish as rendered anything you did not render.** It is applied without sanitizing and names the modules the browser loads. User data passed as props or children is escaped by the renderer; `innerHTML` with user content is not.
+- **Everyone on the topic gets the same render.** When each user must see something different, do not send HTML: keep the data per user and reload the frame.
 
 ## Multiplexing with `<LiveFrameProvider>`
 

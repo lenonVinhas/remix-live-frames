@@ -8,9 +8,10 @@ import {
 import {
   LIVE_FRAME_HEADER_LAST_EVENT_ID,
   LIVE_FRAME_QUERY_LAST_EVENT_ID,
+  LIVE_FRAME_QUERY_SKIP_REPLAY,
   LIVE_FRAME_QUERY_TOPIC,
-  validateTopic,
 } from '../shared/index.ts'
+import { validatePublicTopic } from './broker.ts'
 import type { LiveFrameBroker } from './broker.ts'
 
 /** Context key under which {@link liveFramesMiddleware} stores the broker. Read it with `context.get(LiveFramesKey)` or `context.liveFrames`. */
@@ -40,7 +41,7 @@ export function liveFramesMiddleware(broker: LiveFrameBroker): Middleware<{
 
 /** Options for {@link createLiveFramesHandler}. */
 export interface LiveFramesHandlerOptions {
-  /** Maximum distinct topics per connection. Default `32`. */
+  /** Most topics served per connection. The rest are left out and named in `live-frame:rejected`. Default `32`. */
   readonly maxTopics?: number
   /** Overrides the broker heartbeat for this endpoint. */
   readonly heartbeatIntervalMs?: number | null
@@ -51,16 +52,20 @@ export interface LiveFramesHandlerOptions {
     context: RequestContext<any, any>,
     topics: readonly string[],
   ) => boolean | Response | Promise<boolean | Response>
+  /** Who the request is from, usually a user ID from the session. Enables per-key limits and `broker.disconnect()`. */
+  readonly connectionKey?: (context: RequestContext<any, any>) => string | undefined | Promise<string | undefined>
   /** Derives topics from the request instead of the `topic` query parameters, for example from the session. Return an empty array for a `400`. */
   readonly resolveTopics?: (context: RequestContext<any, any>) => readonly string[]
 }
 
 const DEFAULT_MAX_TOPICS = 32
+// Far more than a URL of this library's client can carry: past it, the request is not from a page.
+const MAX_TOPIC_PARAMETERS = 1024
 
 /**
  * Creates the request handler that serves the SSE endpoint.
  *
- * It validates topics (`400` on missing, invalid or too many), runs `authorize`, reads `Last-Event-ID` (header first, then the `lastEventId` query parameter) and returns the stream.
+ * It validates topics (`400` on missing or invalid), leaves out those over `maxTopics`, runs `authorize`, reads `Last-Event-ID` (header first, then the `lastEventId` query parameter) and returns the stream.
  *
  * @param explicitBroker - Broker to use. If omitted, the one installed by {@link liveFramesMiddleware} is used.
  * @param options - See {@link LiveFramesHandlerOptions}.
@@ -91,22 +96,24 @@ export function createLiveFramesHandler(
       return new Response('At least one topic query parameter is required', { status: 400 })
     }
 
-    let rawLimit = Math.max(maxTopics * 4, 64)
-    if (rawTopics.length > rawLimit) {
+    if (rawTopics.length > Math.max(maxTopics * 4, MAX_TOPIC_PARAMETERS)) {
       return new Response('Too many topic parameters in request', { status: 400 })
     }
 
-    let topics: string[]
+    let requested: string[]
     try {
-      topics = Array.from(new Set(rawTopics.map(validateTopic)))
+      requested = Array.from(new Set(rawTopics.map(validatePublicTopic)))
     } catch (error) {
       let message = error instanceof Error ? error.message : 'Invalid topic'
       return new Response(message, { status: 400 })
     }
 
-    if (topics.length > maxTopics) {
-      return new Response(`Too many topics requested (max ${maxTopics})`, { status: 400 })
-    }
+    // Serving the first ones keeps those regions working; refusing would stop every region on the page.
+    let topics = requested.slice(0, maxTopics)
+    let rejected =
+      requested.length > maxTopics
+        ? { topics: requested.slice(maxTopics), reason: 'too_many_topics' as const, limit: maxTopics }
+        : undefined
 
     if (options?.authorize) {
       let authResult = await options.authorize(context, topics)
@@ -118,13 +125,19 @@ export function createLiveFramesHandler(
       }
     }
 
-    let lastEventId =
-      context.headers.get(LIVE_FRAME_HEADER_LAST_EVENT_ID)?.trim() ||
-      context.url.searchParams.get(LIVE_FRAME_QUERY_LAST_EVENT_ID)
+    // The header means the browser is retrying a connection that was already live: replay every topic.
+    let headerEventId = context.headers.get(LIVE_FRAME_HEADER_LAST_EVENT_ID)?.trim()
+    let lastEventId = headerEventId || context.url.searchParams.get(LIVE_FRAME_QUERY_LAST_EVENT_ID)
+    let skipReplayTopics = headerEventId
+      ? []
+      : context.url.searchParams.getAll(LIVE_FRAME_QUERY_SKIP_REPLAY)
 
     return broker.createResponse(context.request, {
+      key: await options?.connectionKey?.(context),
       topics,
+      rejected,
       lastEventId,
+      skipReplayTopics,
       heartbeatIntervalMs: options?.heartbeatIntervalMs,
       retryMs: options?.retryMs,
     })

@@ -3,6 +3,7 @@ import { createTestServer } from 'remix/node-fetch-server/test'
 import { describe, it } from 'remix/test'
 
 import { createMinimalApp } from './app.tsx'
+import { eventually } from '../../test/helpers/eventually.ts'
 
 describe('examples/minimal E2E (real Chromium hydration + <Frame> + SSE)', () => {
   it('hydrates LiveMessageList, receives live form/SSE patches without reload, blocks XSS, and cleans up on leave', async (t) => {
@@ -27,7 +28,7 @@ describe('examples/minimal E2E (real Chromium hydration + <Frame> + SSE)', () =>
 
     await page.goto('/')
     await page.locator('#messages-list[data-live-hydrated="true"]').waitFor()
-    await t.waitFor(() => {
+    await eventually(t, () => {
       assert.equal(app.pubSub.getSubscriberCount?.('chat'), 1)
     })
 
@@ -46,7 +47,7 @@ describe('examples/minimal E2E (real Chromium hydration + <Frame> + SSE)', () =>
     ])
     assert.equal(postResponse.status(), 204)
 
-    await t.waitFor(async () => {
+    await eventually(t, async () => {
       let items = await page.locator('#messages-list li').allInnerTexts()
       assert.deepEqual(items, ['Welcome to remix-live-frames!', 'Live from Chromium form'])
       assert.equal(await page.getByLabel('Message').inputValue(), '')
@@ -65,7 +66,7 @@ describe('examples/minimal E2E (real Chromium hydration + <Frame> + SSE)', () =>
       { mode: 'append' },
     )
 
-    await t.waitFor(async () => {
+    await eventually(t, async () => {
       let items = await page.locator('#messages-list li').allInnerTexts()
       assert.equal(items.length, 3)
       assert.ok(items[2]?.includes('Safe markup'))
@@ -80,7 +81,7 @@ describe('examples/minimal E2E (real Chromium hydration + <Frame> + SSE)', () =>
 
     // Navigating away closes browser EventSource and drops server subscriber cleanly
     await page.goto('about:blank')
-    await t.waitFor(() => {
+    await eventually(t, () => {
       assert.equal(app.pubSub.getSubscriberCount?.('chat'), 0)
     })
 

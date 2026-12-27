@@ -12,6 +12,25 @@ Reconnection backoff tuning.
 
 ***
 
+### closeHiddenAfterMs?
+
+> `readonly` `optional` **closeHiddenAfterMs?**: `number` \| `null`
+
+After this long hidden, a tab closes its connection and resumes when shown, missing nothing. It needs a point
+to resume from: `initialEventId`, or an event received. Default: `5000` when the page was served over
+HTTP/1.x, where browsers allow six connections per origin and each tab holds one; otherwise never.
+`null` keeps the connection always.
+
+***
+
+### connectTimeoutMs?
+
+> `readonly` `optional` **connectTimeoutMs?**: `number`
+
+Time a connection attempt has to open before it is abandoned and retried. Default `30000`.
+
+***
+
 ### endpointUrl
 
 > `readonly` **endpointUrl**: `string`
@@ -42,6 +61,37 @@ Custom `EventSource` constructor, for tests or polyfills.
 
 ***
 
+### fetch?
+
+> `readonly` `optional` **fetch?**: (`url`, `init`) => `Promise`\<`Response`\>
+
+Used to learn why a connection was refused. Default: `fetch`, when no `eventSourceFactory` is given.
+
+#### Parameters
+
+##### url
+
+`string`
+
+##### init
+
+`RequestInit`
+
+#### Returns
+
+`Promise`\<`Response`\>
+
+***
+
+### initialEventId?
+
+> `readonly` `optional` **initialEventId?**: `string` \| `null`
+
+Position of the stream when the server rendered the page, from `broker.cursor()`. The first connection
+receives what was published since then. Anything that is not an event ID is ignored.
+
+***
+
 ### maxRetries?
 
 > `readonly` `optional` **maxRetries?**: `number`
@@ -65,6 +115,14 @@ Called for non-fatal errors such as a failing patch. Exceptions it throws are co
 #### Returns
 
 `void`
+
+***
+
+### recoveryJitterMs?
+
+> `readonly` `optional` **recoveryJitterMs?**: `number`
+
+Upper bound of the random wait before reloading after a resync, so that the pages of a restarted server do not reload at once. Default `1000`.
 
 ***
 
